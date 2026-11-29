@@ -1,6 +1,6 @@
 """Persistence helpers for home-screen profiles and dashboard layouts."""
 
-from Application.ui.Settings.Logger import log_warning
+from Application.ui.Settings.DebugLogging import log_warning
 
 
 def application_names(config):

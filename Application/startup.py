@@ -37,6 +37,11 @@ class StartupScreenProcess:
 
 
 def start_startup_screen():
+    if sys.platform != "linux":
+        raise SystemExit(
+            "Titans Launcher requires Linux. Start it in a Linux desktop session; "
+            "Arch Linux with pacman is the supported setup."
+        )
     root = Path(__file__).resolve().parent.parent
     try:
         process = subprocess.Popen(

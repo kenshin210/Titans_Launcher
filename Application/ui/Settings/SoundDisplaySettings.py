@@ -20,8 +20,10 @@ from PyQt6.QtWidgets import (
 )
 
 from Application.styles import load_stylesheet
-from Application.ui.Settings.DisplayProfilesWidget import DisplayProfilesWidget
 from Application.ui.Settings.tab_style import tab_widget_stylesheet
+from Application.ui.Settings.module_recovery import add_settings_tab, settings_widget
+
+DisplayProfilesWidget = settings_widget("Application.ui.Settings.DisplayProfilesWidget", "DisplayProfilesWidget")
 
 
 class SoundDisplaySettingsWidget(QWidget):
@@ -62,7 +64,10 @@ class SoundDisplaySettingsWidget(QWidget):
             ),
             "Sound",
         )
-        tabs.addTab(DisplayProfilesWidget(launcher), "Display Profiles")
+        add_settings_tab(
+            tabs, "Display Profiles", "display_profiles",
+            lambda: DisplayProfilesWidget(launcher),
+        )
         root_layout.addWidget(tabs)
 
         self.refresh_all()

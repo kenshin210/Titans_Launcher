@@ -1,7 +1,6 @@
 # -*- coding: utf-8 -*-
 from pathlib import Path
 from datetime import datetime, timezone
-from importlib import import_module
 import json
 import threading
 from PyQt6.QtWidgets import (
@@ -10,48 +9,44 @@ from PyQt6.QtWidgets import (
     QListWidget, QComboBox, QCompleter, QLabel, QScrollArea,
     QTextEdit, QTabWidget
 )
-from PyQt6.QtCore import Qt, QProcess, QTimer
+from PyQt6.QtCore import Qt, QProcess, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor, QIcon
 
-from Application.ui.dialogs.file_picker import ControllerFileDialog
 from Application.core.config import DEFAULT_VIDEO_PATH
+from Application.core import corner_style
+from Application.ui.Settings.controller_focus import SettingsFocusOverlay
+from Application.ui.Settings.tab_style import tab_widget_stylesheet, update_tab_styles
+from Application.ui.Settings.module_recovery import add_settings_tab, build_settings_page, settings_widget
 from Application.core.time_sync import (
     COUNTRY_TIMEZONES, available_timezones, configured_timezone, effective_offset, fetch_ntp_time,
     timezone_offset_hours,
 )
-from Application.ui.Settings.Logger import (
+from Application.ui.Settings.DebugLogging import (
     LOG_FILE,
-    logger,
-    log_critical,
-    log_error,
+    debug_logging,
     log_info,
-    log_warning,
 )
-from Application.ui.Settings.ControllerSettings import ControllerSettingsWidget
-from Application.ui.Settings.ControlCentreShortcutWidget import ControlCentreShortcutWidget
-from Application.ui.Settings.SoundDisplaySettings import SoundDisplaySettingsWidget
-from Application.ui.Settings.NetworkSettings import NetworkSettingsWidget
-from Application.ui.Settings.NavigationSoundSettings import NavigationSoundCard
-from Application.ui.Settings.BluetoothSettings import BluetoothSettingsWidget
-from Application.ui.Settings.WeatherSettings import WeatherSettingsWidget
-from Application.ui.Settings.tab_style import tab_widget_stylesheet, update_tab_styles
-from Application.ui.Settings.controller_focus import SettingsFocusOverlay
-from Application.ui.Settings.TaskManager.TaskManagerWidget import TaskManagerWidget
-from Application.ui.Settings.UninstallApps import UninstallAppsWidget
-from Application.ui.Settings.UserNotificationStorageSettings import UserSessionsTabs, NotificationSettingsWidget
-from Application.ui.Settings.NotificationInboxWidget import NotificationInboxWidget
-from Application.ui.Settings.AccessibilitySettingsWidget import AccessibilitySettingsWidget
-from Application.ui.Settings.HomeProfilesWidget import HomeProfilesWidget
-from Application.ui.Settings.ButtonStyleWidget import ButtonStyleWidget
-from Application.ui.Settings.StartupScreenSettings import StartupScreenSettingsWidget
-from Application.ui.Settings.BrowserSettingsWidget import BrowserSettingsWidget
-from Application.ui.Settings.ScreensaverSettings import ScreensaverSettingsWidget
-from Application.ui.Settings.CastSettings import CastSettingsWidget
-from Application.core import corner_style
 
-AboutDeviceWidget = import_module(
-    "Application.ui.Settings.About Device.AboutDeviceSettings"
-).AboutDeviceWidget
+ControllerSettingsWidget = settings_widget("Application.ui.Settings.ControllerSettings", "ControllerSettingsWidget")
+ControlCentreShortcutWidget = settings_widget("Application.ui.Settings.ControlCentreShortcutWidget", "ControlCentreShortcutWidget")
+SoundDisplaySettingsWidget = settings_widget("Application.ui.Settings.SoundDisplaySettings", "SoundDisplaySettingsWidget")
+NetworkSettingsWidget = settings_widget("Application.ui.Settings.NetworkSettings", "NetworkSettingsWidget")
+NavigationSoundCard = settings_widget("Application.ui.Settings.NavigationSoundSettings", "NavigationSoundCard")
+BluetoothSettingsWidget = settings_widget("Application.ui.Settings.BluetoothSettings", "BluetoothSettingsWidget")
+WeatherSettingsWidget = settings_widget("Application.ui.Settings.WeatherSettings", "WeatherSettingsWidget")
+TaskManagerWidget = settings_widget("Application.ui.Settings.TaskManager.TaskManagerWidget", "TaskManagerWidget")
+UninstallAppsWidget = settings_widget("Application.ui.Settings.UninstallApps", "UninstallAppsWidget")
+UserSessionsTabs = settings_widget("Application.ui.Settings.UserNotificationStorageSettings", "UserSessionsTabs")
+NotificationSettingsWidget = settings_widget("Application.ui.Settings.UserNotificationStorageSettings", "NotificationSettingsWidget")
+NotificationInboxWidget = settings_widget("Application.ui.Settings.NotificationInboxWidget", "NotificationInboxWidget")
+AccessibilitySettingsWidget = settings_widget("Application.ui.Settings.AccessibilitySettingsWidget", "AccessibilitySettingsWidget")
+HomeProfilesWidget = settings_widget("Application.ui.Settings.HomeProfilesWidget", "HomeProfilesWidget")
+ButtonStyleWidget = settings_widget("Application.ui.Settings.ButtonStyleWidget", "ButtonStyleWidget")
+StartupScreenSettingsWidget = settings_widget("Application.ui.Settings.StartupScreenSettings", "StartupScreenSettingsWidget")
+BrowserSettingsWidget = settings_widget("Application.ui.Settings.BrowserSettingsWidget", "BrowserSettingsWidget")
+ScreensaverSettingsWidget = settings_widget("Application.ui.Settings.ScreensaverSettings", "ScreensaverSettingsWidget")
+ShanocastSettingsWidget = settings_widget("Application.ui.Settings.ShanocastSettings", "ShanocastSettingsWidget")
+AboutDeviceWidget = settings_widget("Application.ui.Settings.About Device.AboutDeviceSettings", "AboutDeviceWidget")
 
 class MenuNavButton(QPushButton):
     def __init__(self, text, parent=None):
@@ -59,6 +54,8 @@ class MenuNavButton(QPushButton):
         self.setCursor(Qt.CursorShape.PointingHandCursor)
 
 class AdvancedSettingsWidget(QWidget):
+    log_entry_received = pyqtSignal(dict)
+
     def __init__(
         self, parent_launcher, dialog_instance=None, on_toggle_advanced=None,
         initial_section="general"
@@ -99,7 +96,7 @@ class AdvancedSettingsWidget(QWidget):
             ("General", "general", self.create_general_page),
             ("Background", "background", self.create_background_page),
             ("Screensaver", "screensaver", lambda: ScreensaverSettingsWidget(self.launcher)),
-            ("Cast", "cast", lambda: CastSettingsWidget(self.launcher)),
+            ("Shanocast", "shanocast", lambda: ShanocastSettingsWidget(self.launcher)),
             ("Startup", "startup", lambda: StartupScreenSettingsWidget(self.launcher)),
             ("Browser", "browser", lambda: BrowserSettingsWidget(self.launcher)),
             ("Theme", "theme", self.create_theme_page),
@@ -188,8 +185,9 @@ class AdvancedSettingsWidget(QWidget):
         self.pages = QStackedWidget()
         self.pages.setStyleSheet("background: transparent;")
 
+        self.general_tab_keys = []
         for _label, _key, build_page in self.sections:
-            self.pages.addWidget(build_page())
+            self.pages.addWidget(build_settings_page(build_page, _key))
 
         root_layout.addWidget(self.pages, stretch=1)
         self.controller_focus_overlay = SettingsFocusOverlay(self)
@@ -288,7 +286,7 @@ class AdvancedSettingsWidget(QWidget):
         self.general_tabs.setStyleSheet(tab_widget_stylesheet(theme_color))
         self.general_tab_keys = []
         for label, key, build_page in self.general_subsections:
-            self.general_tabs.addTab(build_page(), label)
+            self.general_tabs.addTab(build_settings_page(build_page, key), label)
             self.general_tab_keys.append(key)
         self.general_tabs.currentChanged.connect(self.on_general_tab_changed)
         return self.general_tabs
@@ -297,10 +295,10 @@ class AdvancedSettingsWidget(QWidget):
         theme_color = self.launcher.get_theme_color() if hasattr(self.launcher, 'get_theme_color') else "#DC143C"
         tabs = QTabWidget()
         tabs.setStyleSheet(tab_widget_stylesheet(theme_color))
-        tabs.addTab(self.create_apps_page(), "Applications")
-        tabs.addTab(self.create_icons_page(), "App Icons")
-        tabs.addTab(UninstallAppsWidget(self.launcher), "Uninstall Apps")
-        tabs.addTab(self.create_applications_module_page(), "Applications Module")
+        add_settings_tab(tabs, "Applications", "applications", self.create_apps_page)
+        add_settings_tab(tabs, "App Icons", "app_icons", self.create_icons_page)
+        add_settings_tab(tabs, "Uninstall Apps", "uninstall_apps", lambda: UninstallAppsWidget(self.launcher))
+        add_settings_tab(tabs, "Applications Module", "applications_module", self.create_applications_module_page)
         return tabs
 
     def create_applications_module_page(self):
@@ -383,6 +381,8 @@ class AdvancedSettingsWidget(QWidget):
 
     # --- TAB 2: Background ---
     def create_background_page(self):
+        from Application.ui.dialogs.file_picker import ControllerFileDialog
+
         theme_color = self.launcher.get_theme_color() if hasattr(self.launcher, 'get_theme_color') else "#DC143C"
         card = QWidget()
         card.setObjectName("settingsCard")
@@ -554,6 +554,8 @@ class AdvancedSettingsWidget(QWidget):
 
     # --- TAB 4: App Icons & Power Icon ---
     def create_icons_page(self):
+        from Application.ui.dialogs.file_picker import ControllerFileDialog
+
         theme_color = self.launcher.get_theme_color() if hasattr(self.launcher, 'get_theme_color') else "#DC143C"
         card = QWidget()
         card.setObjectName("settingsCard")
@@ -1066,16 +1068,16 @@ class AdvancedSettingsWidget(QWidget):
                 if error_message:
                     err_msg = f"Execution error: {error_message}"
                     terminal_view.append(err_msg)
-                    logger.error(err_msg)
+                    debug_logging.error(err_msg)
                 elif timed_out["value"]:
                     err_msg = "Execution error: command timed out after 15 seconds"
                     terminal_view.append(err_msg)
-                    logger.error(err_msg)
+                    debug_logging.error(err_msg)
                 else:
                     output = "".join(captured_output).strip()
                     if not output:
                         terminal_view.append("[Command executed successfully with no output]")
-                    logger.info(f"Terminal Command (exit {exit_code}): {cmd}", details=output[:300])
+                    debug_logging.info(f"Terminal Command (exit {exit_code}): {cmd}", details=output[:300])
                 process.deleteLater()
 
             process.readyReadStandardOutput.connect(read_output)
@@ -1151,7 +1153,7 @@ class AdvancedSettingsWidget(QWidget):
 
         def reload_logs():
             for lvl_key, view in self.log_views.items():
-                entries = logger.get_logs(lvl_key)
+                entries = debug_logging.get_logs(lvl_key)
                 lines = []
                 for e in entries:
                     detail_str = f"\n       ↳ {e['details']}" if e.get('details') else ""
@@ -1162,12 +1164,12 @@ class AdvancedSettingsWidget(QWidget):
         def clear_current():
             current_idx = self.level_tabs.currentIndex()
             current_level = levels[current_idx][0]
-            logger.clear(current_level)
+            debug_logging.clear(current_level)
             reload_logs()
 
         def clear_all():
             if QMessageBox.question(self, "Clear Logs", "Are you sure you want to clear all logs?") == QMessageBox.StandardButton.Yes:
-                logger.clear()
+                debug_logging.clear()
                 reload_logs()
 
         def open_file():
@@ -1196,7 +1198,10 @@ class AdvancedSettingsWidget(QWidget):
                 view.append(log_line)
                 view.verticalScrollBar().setValue(view.verticalScrollBar().maximum())
 
-        logger.add_listener(on_log_emitted)
+        self.log_entry_received.connect(on_log_emitted, Qt.ConnectionType.QueuedConnection)
+        listener = self.log_entry_received.emit
+        debug_logging.add_listener(listener)
+        self.destroyed.connect(lambda: debug_logging.remove_listener(listener))
         reload_logs()
 
         self.log_main_tabs.addTab(app_log_container, "Application Logs")

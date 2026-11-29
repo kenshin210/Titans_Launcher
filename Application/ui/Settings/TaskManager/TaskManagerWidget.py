@@ -1,8 +1,10 @@
 from PyQt6.QtWidgets import QTabWidget, QVBoxLayout, QWidget
 
 from Application.ui.Settings.tab_style import tab_widget_stylesheet
-from Application.ui.Settings.TaskManager.ApplicationsTab import ApplicationsTab
-from Application.ui.Settings.TaskManager.Overview import OverviewWidget
+from Application.ui.Settings.module_recovery import add_settings_tab, settings_widget
+
+ApplicationsTab = settings_widget("Application.ui.Settings.TaskManager.ApplicationsTab", "ApplicationsTab")
+OverviewWidget = settings_widget("Application.ui.Settings.TaskManager.Overview", "OverviewWidget")
 
 
 class TaskManagerWidget(QWidget):
@@ -17,5 +19,5 @@ class TaskManagerWidget(QWidget):
         self.tabs.setStyleSheet(tab_widget_stylesheet(theme_color))
         root_layout.addWidget(self.tabs)
 
-        self.tabs.addTab(OverviewWidget(launcher), "Overview")
-        self.tabs.addTab(ApplicationsTab(launcher), "Applications")
+        add_settings_tab(self.tabs, "Overview", "task_overview", lambda: OverviewWidget(launcher))
+        add_settings_tab(self.tabs, "Applications", "task_applications", lambda: ApplicationsTab(launcher))

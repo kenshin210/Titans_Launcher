@@ -15,7 +15,7 @@ from Application.core.accessibility import (
     focus_indicator_mode,
     text_scale_percent,
 )
-from Application.ui.Settings.Logger import log_info
+from Application.ui.Settings.DebugLogging import log_info
 
 
 class AccessibilitySettingsWidget(QWidget):

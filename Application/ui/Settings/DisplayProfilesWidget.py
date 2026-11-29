@@ -14,7 +14,7 @@ from PyQt6.QtGui import QColor
 from typing import Optional
 
 from Application.core.display_profiles import DisplayProfilesManager, DisplayProfile
-from Application.ui.Settings.Logger import log_info, log_error
+from Application.ui.Settings.DebugLogging import log_info, log_error
 
 
 class CreateEditProfileDialog(QDialog):

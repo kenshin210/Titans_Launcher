@@ -19,7 +19,7 @@ from typing import List, Optional, Tuple
 
 from Application.core.privilege_audit import PrivilegeAuditError, PrivilegeAuditLog
 from Application.core.packages import elevation_prefix, passwordless_pacman_available
-from Application.ui.Settings.Logger import log_error, log_info, log_warning
+from Application.ui.Settings.DebugLogging import log_error, log_info, log_warning
 
 
 PRIVILEGE_OPERATIONS = {

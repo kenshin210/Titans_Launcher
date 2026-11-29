@@ -14,10 +14,12 @@ from Application.core.network_info import (
 from Application.core.proxy import PROXY_KINDS, apply_system_proxy, validate_endpoint
 from Application.styles import load_stylesheet
 from Application.ui.Settings.AsyncTask import TaskRunnerMixin, command_error, run_command
-from Application.ui.Settings.Logger import log_info, log_warning
-from Application.ui.Settings.VpnSettings import VpnSettingsWidget
-from Application.ui.Settings.WifiSettings import WifiSettingsWidget
+from Application.ui.Settings.DebugLogging import log_info, log_warning
 from Application.ui.Settings.tab_style import tab_widget_stylesheet
+from Application.ui.Settings.module_recovery import add_settings_tab, settings_widget
+
+VpnSettingsWidget = settings_widget("Application.ui.Settings.VpnSettings", "VpnSettingsWidget")
+WifiSettingsWidget = settings_widget("Application.ui.Settings.WifiSettings", "WifiSettingsWidget")
 
 INPUT_STYLE = (
     "background-color: rgba(40, 40, 40, 200); color: white; padding: 8px; "
@@ -330,8 +332,8 @@ class NetworkSettingsWidget(QTabWidget):
     def __init__(self, launcher, advanced=False):
         super().__init__()
         self.setStyleSheet(tab_widget_stylesheet(launcher.get_theme_color()))
-        self.addTab(WifiSettingsWidget(launcher), "Wi-Fi")
-        self.addTab(VpnSettingsWidget(launcher), "VPN")
-        self.addTab(ProxySettingsTab(launcher), "Proxy")
+        add_settings_tab(self, "Wi-Fi", "network_wifi", lambda: WifiSettingsWidget(launcher))
+        add_settings_tab(self, "VPN", "network_vpn", lambda: VpnSettingsWidget(launcher))
+        add_settings_tab(self, "Proxy", "network_proxy", lambda: ProxySettingsTab(launcher))
         if advanced:
-            self.addTab(NetworkDetailsTab(launcher), "Details")
+            add_settings_tab(self, "Details", "network_details", lambda: NetworkDetailsTab(launcher))

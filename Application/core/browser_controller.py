@@ -1,5 +1,27 @@
 """Translate controller input into virtual keyboard and mouse events."""
 
+import os
+
+
+def wayland_virtual_input_guidance(error):
+    """Explain a virtual input failure without changing desktop permissions."""
+    if not is_wayland_session():
+        return str(error)
+    return (
+        f"{error}\n\n"
+        "Debug code: WAYLAND-UINPUT-001\n"
+        "Check that python-evdev is installed for the launcher and that your "
+        "user can write to /dev/uinput. No change to Wayland or KDE key-reading "
+        "permissions is required."
+    )
+
+
+def is_wayland_session():
+    return (
+        os.environ.get("XDG_SESSION_TYPE", "").lower() == "wayland"
+        or bool(os.environ.get("WAYLAND_DISPLAY"))
+    )
+
 
 class VirtualKeyboard:
     def __init__(self):

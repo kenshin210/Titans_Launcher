@@ -17,7 +17,7 @@ from PyQt6.QtWidgets import (
 )
 
 from Application.core.home_profiles import normalize_home_profiles
-from Application.ui.Settings.Logger import log_info
+from Application.ui.Settings.DebugLogging import log_info
 
 
 class HomeProfilesWidget(QWidget):

@@ -3,7 +3,7 @@ import os
 import tempfile
 from pathlib import Path
 
-from Application.ui.Settings.Logger import log_error, log_info
+from Application.ui.Settings.DebugLogging import log_error, log_info
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]

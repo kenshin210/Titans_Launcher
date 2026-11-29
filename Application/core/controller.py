@@ -10,7 +10,7 @@ from PyQt6.QtCore import QThread, pyqtSignal
 
 from .config import CONTROLLER_INPUTS_DIR, DEFAULT_CONTROLLER_BINDINGS
 
-from Application.ui.Settings.Logger import log_error, log_info, log_warning
+from Application.ui.Settings.DebugLogging import log_error, log_info, log_warning
 
 try:
     import pygame

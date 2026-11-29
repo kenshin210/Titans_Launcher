@@ -21,7 +21,7 @@ from PyQt6.QtWidgets import (
 from ...styles import load_stylesheet
 
 from Application.ui.dialogs.file_picker import ControllerFileDialog
-from Application.ui.Settings.Logger import log_warning
+from Application.ui.Settings.DebugLogging import log_warning
 from Application.core.website import WEBSITE_DISPLAY_MODES, website_arguments
 
 

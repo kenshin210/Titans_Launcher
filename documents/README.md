@@ -3,13 +3,14 @@
 **Current version:** see [`VERSION`](../VERSION).
 
 Titans Launcher is a console-style Linux launcher built with PyQt6. Its main
-window is borderless and maximized rather than using true fullscreen mode.
+window is borderless and automatically opens in true fullscreen mode.
 It gives games, desktop apps, streaming services, and website shortcuts
 a shared home screen that is comfortable to use from a couch with a gamepad.
 
 It is still alpha software. The automated setup and package-management features
 target **Arch Linux with pacman**. Other Linux distributions need manual setup,
-and Windows and macOS are not supported.
+and Windows and macOS are not supported. Starting the launcher on either
+platform exits with a Linux requirement message before the splash screen opens.
 
 ## What Titans can do
 
@@ -30,9 +31,9 @@ and Windows and macOS are not supported.
 - Configure an optional idle screensaver under **Settings > General > Screensaver**.
   Add local images, GIFs or videos and choose the idle and rotation intervals.
   Keyboard, mouse or controller input dismisses it; it runs only while Titans is active.
-- Under **Settings > General > Cast**, select an external Cast-enabled receiver.
-  Its name and receiver status appear next to the controller battery. Titans
-  does not itself act as a Chromecast or stream media to the receiver.
+- Under **Settings > General > Shanocast**, enter the HTPC network interface and
+  start the Shanocast Google Cast receiver. Either a `shanocast` executable or
+  Docker is supported; stop it again from the same page.
 - **Advanced Settings > Users** can create a standard Linux user through
   AccountsService. Administrator authorization and a password are required.
   If password setup fails after creation, use system account settings to finish
@@ -158,7 +159,6 @@ opencv-python
 pygame-ce
 psutil
 evdev
-PyChromecast
 dbus-next
 qrcode
 ```
@@ -282,7 +282,7 @@ Fullscreen modes require Firefox; automatic Fullscreen also requires a KDE
 Wayland session with working KWin scripting and `qdbus`. If the fullscreen
 request fails, Titans reports the error instead of treating it as successful.
 Changing a website's mode takes effect the next time it is launched. These
-choices do not change Titans' own borderless maximized window or guarantee that
+choices do not change Titans' own fullscreen window or guarantee that
 an external keyboard overlay will retain focus.
 
 Titans keeps a single lifecycle manager for Home shortcuts and the Running Apps
@@ -340,6 +340,18 @@ Launcher updates:
   Personal settings and untracked user files are not removed.
 - Refuse dirty Git checkouts rather than overwriting local changes.
 - Ask for a restart when changed code requires it.
+
+## Debug codes
+
+The DebugLogging module is implemented in
+[`Application/ui/Settings/DebugLogging.py`](../Application/ui/Settings/DebugLogging.py).
+
+If a settings module fails or is removed, the settings page shows a
+`SETTINGS-XXXXXXXXXX` code. Search that code in
+`~/.config/Titans-launcher/application.log`, then use
+[`DEBUG_CODES.md`](DEBUG_CODES.md) to map the module label to its source file
+and troubleshooting steps. Wayland virtual-input errors use
+`WAYLAND-UINPUT-001`.
 
 Installing a custom launcher version runs code from that source as your user, so
 only use repositories and branches you trust. Private repositories are not

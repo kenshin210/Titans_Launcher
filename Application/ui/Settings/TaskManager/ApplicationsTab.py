@@ -19,7 +19,7 @@ from Application.core import processes
 from Application.core.processes import format_bytes, format_rate
 from Application.styles import load_stylesheet
 from Application.ui.Settings.AsyncTask import TaskRunnerMixin
-from Application.ui.Settings.Logger import log_info, log_warning
+from Application.ui.Settings.DebugLogging import log_info, log_warning
 
 REFRESH_INTERVAL_MS = 2000
 

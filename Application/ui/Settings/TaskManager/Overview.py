@@ -14,7 +14,7 @@ from PyQt6.QtGui import QColor, QPainter, QPen
 
 from Application.core.battery import read_xbox_battery
 from Application.ui.Settings.AsyncTask import TaskRunnerMixin
-from Application.ui.Settings.Logger import log_warning
+from Application.ui.Settings.DebugLogging import log_warning
 from Application.ui.widgets.battery_indicator import BatteryIcon
 
 device_styles = import_module("Application.ui.Settings.About Device.DeviceStyles")

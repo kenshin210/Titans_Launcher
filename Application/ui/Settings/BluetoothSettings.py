@@ -18,7 +18,7 @@ from PyQt6.QtWidgets import (
 from Application.core.battery import suggest_short_name
 from Application.styles import load_stylesheet
 from Application.ui.Settings.AsyncTask import TaskRunnerMixin, command_error, run_command
-from Application.ui.Settings.Logger import log_info, log_warning
+from Application.ui.Settings.DebugLogging import log_info, log_warning
 
 DEVICE_PATTERN = re.compile(r"^Device\s+([0-9A-Fa-f:]{17})\s+(.*)$")
 SCAN_SECONDS = 8

@@ -2,7 +2,7 @@ import time
 from pathlib import Path
 
 from Application.core.config import ASSETS_DIR
-from Application.ui.Settings.Logger import log_warning
+from Application.ui.Settings.DebugLogging import log_warning
 
 try:
     import pygame
