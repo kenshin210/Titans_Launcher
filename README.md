@@ -1,6 +1,6 @@
 # Titans Launcher
 
-**Current version:** see [`VERSION`](../VERSION).
+**Current version:** see [`VERSION`](./VERSION).
 
 Titans Launcher is a console-style Linux launcher built with PyQt6. Its main
 window is borderless and maximized rather than using true fullscreen mode.
