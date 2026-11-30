@@ -266,6 +266,18 @@ The Control Centre exposes only controls detected on the current system. Wi-Fi,
 Bluetooth, volume, and brightness can appear as unavailable if the required
 backend is missing.
 
+### Advanced terminal
+
+Under **Advanced Settings > Logging > Terminal**, use **New Terminal** to clear
+the output and stop the current command before running another. Each command
+already runs in a separate shell, so working-directory and environment changes
+do not persist between commands. Commands time out after 15 seconds. Processes
+that deliberately detach from the command's session may continue running. Use
+**Text Color** to choose a saved color for the terminal text. Press Up and Down
+in the command input to browse previous commands. History is kept in memory
+across new terminals and settings pages until Titans closes; terminal commands
+are also recorded in the application logs.
+
 ## Applications and Home profiles
 
 In **Settings > Applications**, switch to the Advanced Menu to edit a shortcut.
@@ -299,6 +311,10 @@ Application shortcuts, running state, and crash information are stored under
 `~/.local/share/titans/`.
 
 ## Appearance, accessibility, and profiles
+
+In Advanced Settings, use the arrows at the right of the General tabs to scroll
+through tabs that do not fit on screen. Partially covered tabs are hidden until
+they can be selected; at very narrow widths, one tab is shortened to fit.
 
 Settings lets you change the:
 
