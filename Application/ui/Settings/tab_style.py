@@ -1,7 +1,7 @@
 from PyQt6.QtGui import QColor
 from PyQt6.QtWidgets import QTabWidget
 
-from Application.ui.Settings.Logger import log_warning
+from Application.ui.Settings.DebugLogging import log_warning
 
 
 def _tab_colors(theme_color):

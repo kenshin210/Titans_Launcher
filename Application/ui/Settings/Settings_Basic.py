@@ -1,6 +1,5 @@
 # -*- coding: utf-8 -*-
 from pathlib import Path
-from importlib import import_module
 import json
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QFormLayout, QLineEdit,
@@ -10,31 +9,29 @@ from PyQt6.QtWidgets import (
 )
 from PyQt6.QtCore import Qt
 
-from Application.ui.dialogs.file_picker import ControllerFileDialog
 from Application.core.config import DEFAULT_VIDEO_PATH
-from Application.ui.Settings.Logger import log_error, log_info, log_warning
-from Application.ui.Settings.ControllerSettings import ControllerSettingsWidget
-from Application.ui.Settings.ControlCentreShortcutWidget import ControlCentreShortcutWidget
-from Application.ui.Settings.SoundDisplaySettings import SoundDisplaySettingsWidget
-from Application.ui.Settings.NetworkSettings import NetworkSettingsWidget
-from Application.ui.Settings.NavigationSoundSettings import NavigationSoundCard
-from Application.ui.Settings.BluetoothSettings import BluetoothSettingsWidget
-from Application.ui.Settings.WeatherSettings import WeatherSettingsWidget
-from Application.ui.Settings.tab_style import tab_widget_stylesheet, update_tab_styles
 from Application.core import corner_style
-from Application.ui.Settings.ButtonStyleWidget import ButtonStyleWidget
 from Application.ui.Settings.controller_focus import SettingsFocusOverlay
-from Application.ui.Settings.TaskManager.TaskManagerWidget import TaskManagerWidget
-from Application.ui.Settings.AccessibilitySettingsWidget import AccessibilitySettingsWidget
-from Application.ui.Settings.HomeProfilesWidget import HomeProfilesWidget
-from Application.ui.Settings.StartupScreenSettings import StartupScreenSettingsWidget
-from Application.ui.Settings.BrowserSettingsWidget import BrowserSettingsWidget
-from Application.ui.Settings.ScreensaverSettings import ScreensaverSettingsWidget
-from Application.ui.Settings.CastSettings import CastSettingsWidget
+from Application.ui.Settings.DebugLogging import log_error, log_info, log_warning
+from Application.ui.Settings.module_recovery import build_settings_page, settings_widget
+from Application.ui.Settings.tab_style import tab_widget_stylesheet, update_tab_styles
 
-AboutDeviceWidget = import_module(
-    "Application.ui.Settings.About Device.AboutDeviceSettings"
-).AboutDeviceWidget
+ControllerSettingsWidget = settings_widget("Application.ui.Settings.ControllerSettings", "ControllerSettingsWidget")
+ControlCentreShortcutWidget = settings_widget("Application.ui.Settings.ControlCentreShortcutWidget", "ControlCentreShortcutWidget")
+SoundDisplaySettingsWidget = settings_widget("Application.ui.Settings.SoundDisplaySettings", "SoundDisplaySettingsWidget")
+NetworkSettingsWidget = settings_widget("Application.ui.Settings.NetworkSettings", "NetworkSettingsWidget")
+NavigationSoundCard = settings_widget("Application.ui.Settings.NavigationSoundSettings", "NavigationSoundCard")
+BluetoothSettingsWidget = settings_widget("Application.ui.Settings.BluetoothSettings", "BluetoothSettingsWidget")
+WeatherSettingsWidget = settings_widget("Application.ui.Settings.WeatherSettings", "WeatherSettingsWidget")
+ButtonStyleWidget = settings_widget("Application.ui.Settings.ButtonStyleWidget", "ButtonStyleWidget")
+TaskManagerWidget = settings_widget("Application.ui.Settings.TaskManager.TaskManagerWidget", "TaskManagerWidget")
+AccessibilitySettingsWidget = settings_widget("Application.ui.Settings.AccessibilitySettingsWidget", "AccessibilitySettingsWidget")
+HomeProfilesWidget = settings_widget("Application.ui.Settings.HomeProfilesWidget", "HomeProfilesWidget")
+StartupScreenSettingsWidget = settings_widget("Application.ui.Settings.StartupScreenSettings", "StartupScreenSettingsWidget")
+BrowserSettingsWidget = settings_widget("Application.ui.Settings.BrowserSettingsWidget", "BrowserSettingsWidget")
+ScreensaverSettingsWidget = settings_widget("Application.ui.Settings.ScreensaverSettings", "ScreensaverSettingsWidget")
+ShanocastSettingsWidget = settings_widget("Application.ui.Settings.ShanocastSettings", "ShanocastSettingsWidget")
+AboutDeviceWidget = settings_widget("Application.ui.Settings.About Device.AboutDeviceSettings", "AboutDeviceWidget")
 
 class MenuNavButton(QPushButton):
     def __init__(self, text, parent=None):
@@ -82,7 +79,7 @@ class BasicSettingsWidget(QWidget):
             ("General", "general", self.create_general_page),
             ("Background", "background", self.create_background_page),
             ("Screensaver", "screensaver", lambda: ScreensaverSettingsWidget(self.launcher)),
-            ("Cast", "cast", lambda: CastSettingsWidget(self.launcher)),
+            ("Shanocast", "shanocast", lambda: ShanocastSettingsWidget(self.launcher)),
             ("Startup", "startup", lambda: StartupScreenSettingsWidget(self.launcher)),
             ("Browser", "browser", lambda: BrowserSettingsWidget(self.launcher)),
             ("Theme", "theme", self.create_theme_page),
@@ -165,8 +162,9 @@ class BasicSettingsWidget(QWidget):
         self.pages = QStackedWidget()
         self.pages.setStyleSheet("background: transparent;")
 
+        self.general_tab_keys = []
         for _label, _key, build_page in self.sections:
-            self.pages.addWidget(build_page())
+            self.pages.addWidget(build_settings_page(build_page, _key))
 
         root_layout.addWidget(self.pages, stretch=1)
         self.controller_focus_overlay = SettingsFocusOverlay(self)
@@ -266,7 +264,7 @@ class BasicSettingsWidget(QWidget):
         self.general_tabs.setStyleSheet(tab_widget_stylesheet(theme_color))
         self.general_tab_keys = []
         for label, key, build_page in self.general_subsections:
-            self.general_tabs.addTab(build_page(), label)
+            self.general_tabs.addTab(build_settings_page(build_page, key), label)
             self.general_tab_keys.append(key)
         self.general_tabs.currentChanged.connect(self.on_general_tab_changed)
         return self.general_tabs
@@ -308,6 +306,8 @@ class BasicSettingsWidget(QWidget):
 
     # --- TAB 2: Background ---
     def create_background_page(self):
+        from Application.ui.dialogs.file_picker import ControllerFileDialog
+
         theme_color = self.launcher.get_theme_color() if hasattr(self.launcher, 'get_theme_color') else "#DC143C"
         card = QWidget()
         card.setObjectName("settingsCard")

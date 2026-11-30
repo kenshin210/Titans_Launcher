@@ -1,7 +1,7 @@
 from PyQt6.QtGui import QKeySequence
 from PyQt6.QtWidgets import QFormLayout, QLabel, QKeySequenceEdit, QVBoxLayout, QWidget
 
-from Application.ui.Settings.Logger import log_info
+from Application.ui.Settings.DebugLogging import log_info
 
 
 class ControlCentreShortcutWidget(QWidget):

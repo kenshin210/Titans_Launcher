@@ -15,7 +15,7 @@ from PyQt6.QtWidgets import (
 )
 
 from Application.ui.dialogs.file_picker import resolve_theme_color
-from Application.ui.Settings.Logger import log_warning
+from Application.ui.Settings.DebugLogging import log_warning
 
 KEYBOARD_PAGES = {
     "letters": [

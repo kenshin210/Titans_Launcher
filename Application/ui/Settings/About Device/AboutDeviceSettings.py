@@ -13,23 +13,25 @@ from PyQt6.QtWidgets import (
     QTabWidget, QVBoxLayout, QWidget
 )
 
-from Application.ui.Settings.Logger import log_error, log_info, log_warning
+from Application.ui.Settings.DebugLogging import log_error, log_info, log_warning
 from Application.ui.Settings.tab_style import tab_widget_stylesheet
+from Application.ui.Settings.module_recovery import add_settings_tab, settings_widget
 
-SystemUpdateWidget = import_module(
-    "Application.ui.Settings.About Device.Updates"
-).SystemUpdateWidget
-FileCheckWidget = import_module(
-    "Application.ui.Settings.About Device.FileCheck"
-).FileCheckWidget
-device_styles = import_module("Application.ui.Settings.About Device.DeviceStyles")
-StorageOverviewWidget = import_module(
-    "Application.ui.Settings.UserNotificationStorageSettings"
-).StorageOverviewWidget
-
-create_device_page_title = device_styles.create_device_page_title
-style_device_page = device_styles.style_device_page
-style_device_form = device_styles.style_device_form
+SystemUpdateWidget = settings_widget("Application.ui.Settings.About Device.Updates", "SystemUpdateWidget")
+FileCheckWidget = settings_widget("Application.ui.Settings.About Device.FileCheck", "FileCheckWidget")
+StorageOverviewWidget = settings_widget("Application.ui.Settings.UserNotificationStorageSettings", "StorageOverviewWidget")
+try:
+    device_styles = import_module("Application.ui.Settings.About Device.DeviceStyles")
+    create_device_page_title = device_styles.create_device_page_title
+    style_device_page = device_styles.style_device_page
+    style_device_form = device_styles.style_device_form
+except (ImportError, AttributeError):
+    def create_device_page_title(text):
+        return QLabel(text)
+    def style_device_page(_page, _layout):
+        return None
+    def style_device_form(_form):
+        return None
 
 
 def get_distribution_version():
@@ -283,10 +285,19 @@ class AboutDeviceWidget(QWidget):
         specifications_layout.addLayout(specifications_form)
         specifications_layout.addStretch()
         self.tabs.addTab(self.specifications_page, "Device Specifications")
-        update_page = SystemUpdateWidget(launcher)
-        self.tabs.addTab(update_page, "System Update")
-        self.tabs.addTab(FileCheckWidget(launcher, update_page), "File Check")
-        self.tabs.addTab(StorageOverviewWidget(launcher), "Storage")
+        add_settings_tab(
+            self.tabs, "System Update", "about_system_update",
+            lambda: SystemUpdateWidget(launcher),
+        )
+        update_page = self.tabs.widget(self.tabs.count() - 1)
+        add_settings_tab(
+            self.tabs, "File Check", "about_file_check",
+            lambda: FileCheckWidget(launcher, update_page),
+        )
+        add_settings_tab(
+            self.tabs, "Storage", "about_storage",
+            lambda: StorageOverviewWidget(launcher),
+        )
         self.tabs.currentChanged.connect(self.update_specifications)
 
     def update_specifications(self, index):

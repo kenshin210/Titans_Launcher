@@ -21,7 +21,7 @@ from PyQt6.QtWidgets import (
 
 from Application.styles import load_stylesheet
 from Application.ui.Settings.AsyncTask import TaskRunnerMixin, run_command
-from Application.ui.Settings.Logger import log_error, log_info, log_warning
+from Application.ui.Settings.DebugLogging import log_error, log_info, log_warning
 from Application.core.github_update import GitHubUpdateService, UPDATE_CHANNELS
 from Application.core.privilege_manager import get_privilege_manager
 from Application.core.sudo_cache import get_credential_cache

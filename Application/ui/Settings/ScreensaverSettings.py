@@ -9,7 +9,7 @@ from PyQt6.QtWidgets import (
 )
 
 from Application.ui.dialogs.file_picker import ControllerFileDialog
-from Application.ui.Settings.Logger import log_warning
+from Application.ui.Settings.DebugLogging import log_warning
 
 
 class ScreensaverSettingsWidget(QWidget):

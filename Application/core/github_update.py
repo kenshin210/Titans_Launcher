@@ -23,7 +23,7 @@ from Application.core.file_check import (
     make_manifest,
 )
 from Application.ui.Settings.AsyncTask import TaskRunnerMixin
-from Application.ui.Settings.Logger import log_error, log_warning
+from Application.ui.Settings.DebugLogging import log_error, log_warning
 
 
 GITHUB_REPOSITORY = "kenshin210/Titans_Launcher"
@@ -48,8 +48,12 @@ def _parse_version(content):
         version = content.decode("utf-8").strip()
     except UnicodeDecodeError as error:
         raise ValueError("Launcher VERSION metadata must be UTF-8 text.") from error
-    if not re.fullmatch(r"[0-9]+\.[0-9]+(?:\.[0-9]+)?(?: (?:alpha|beta|rc)(?: [0-9]+)?)?", version):
-        raise ValueError("Invalid launcher VERSION metadata; expected a version such as 0.01 alpha.")
+    if not re.fullmatch(
+        r"[0-9]+\.[0-9]+(?:\.[0-9]+)?(?: (?:alpha|beta|rc)(?: [0-9]+)?)?",
+        version,
+        re.IGNORECASE,
+    ):
+        raise ValueError("Invalid launcher VERSION metadata; expected a version such as 0.01 beta.")
     return version
 
 
@@ -57,7 +61,10 @@ def _version_key(version):
     parts = _parse_version(version.encode("utf-8")).split()
     numbers = tuple(int(part) for part in parts[0].split("."))
     numbers += (0,) * (3 - len(numbers))
-    stage = {"alpha": 0, "beta": 1, "rc": 2}.get(parts[1] if len(parts) > 1 else "", 3)
+    stage = {"alpha": 0, "beta": 1, "rc": 2}.get(
+        parts[1].lower() if len(parts) > 1 else "",
+        3,
+    )
     return numbers, stage, int(parts[2]) if len(parts) > 2 else 0
 
 

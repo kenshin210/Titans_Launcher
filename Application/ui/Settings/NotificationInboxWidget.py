@@ -11,7 +11,7 @@ from PyQt6.QtWidgets import (
 from PyQt6.QtCore import Qt
 
 from Application.core.notification_history import NotificationHistoryManager
-from Application.ui.Settings.Logger import log_info, log_error
+from Application.ui.Settings.DebugLogging import log_info, log_error
 
 
 class NotificationItemWidget(QWidget):

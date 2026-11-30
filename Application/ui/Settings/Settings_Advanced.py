@@ -1,64 +1,182 @@
 # -*- coding: utf-8 -*-
 from pathlib import Path
 from datetime import datetime, timezone
-from importlib import import_module
 import json
+import os
+import signal
 import threading
 from PyQt6.QtWidgets import (
     QApplication, QWidget, QVBoxLayout, QHBoxLayout, QFormLayout, QLineEdit,
     QPushButton, QCheckBox, QMessageBox, QStackedWidget,
     QListWidget, QComboBox, QCompleter, QLabel, QScrollArea,
-    QTextEdit, QTabWidget
+    QTextEdit, QTabWidget, QColorDialog, QTabBar, QToolButton, QStyle, QStyleOptionTab, QStylePainter
 )
-from PyQt6.QtCore import Qt, QProcess, QTimer
+from PyQt6.QtCore import Qt, QProcess, QTimer, pyqtSignal, pyqtSlot
 from PyQt6.QtGui import QColor, QIcon
 
-from Application.ui.dialogs.file_picker import ControllerFileDialog
 from Application.core.config import DEFAULT_VIDEO_PATH
+from Application.core import corner_style
+from Application.ui.Settings.controller_focus import SettingsFocusOverlay
+from Application.ui.Settings.tab_style import tab_widget_stylesheet, update_tab_styles
+from Application.ui.Settings.module_recovery import add_settings_tab, build_settings_page, settings_widget
 from Application.core.time_sync import (
     COUNTRY_TIMEZONES, available_timezones, configured_timezone, effective_offset, fetch_ntp_time,
     timezone_offset_hours,
 )
-from Application.ui.Settings.Logger import (
+from Application.ui.Settings.DebugLogging import (
     LOG_FILE,
-    logger,
-    log_critical,
-    log_error,
+    debug_logging,
     log_info,
     log_warning,
 )
-from Application.ui.Settings.ControllerSettings import ControllerSettingsWidget
-from Application.ui.Settings.ControlCentreShortcutWidget import ControlCentreShortcutWidget
-from Application.ui.Settings.SoundDisplaySettings import SoundDisplaySettingsWidget
-from Application.ui.Settings.NetworkSettings import NetworkSettingsWidget
-from Application.ui.Settings.NavigationSoundSettings import NavigationSoundCard
-from Application.ui.Settings.BluetoothSettings import BluetoothSettingsWidget
-from Application.ui.Settings.WeatherSettings import WeatherSettingsWidget
-from Application.ui.Settings.tab_style import tab_widget_stylesheet, update_tab_styles
-from Application.ui.Settings.controller_focus import SettingsFocusOverlay
-from Application.ui.Settings.TaskManager.TaskManagerWidget import TaskManagerWidget
-from Application.ui.Settings.UninstallApps import UninstallAppsWidget
-from Application.ui.Settings.UserNotificationStorageSettings import UserSessionsTabs, NotificationSettingsWidget
-from Application.ui.Settings.NotificationInboxWidget import NotificationInboxWidget
-from Application.ui.Settings.AccessibilitySettingsWidget import AccessibilitySettingsWidget
-from Application.ui.Settings.HomeProfilesWidget import HomeProfilesWidget
-from Application.ui.Settings.ButtonStyleWidget import ButtonStyleWidget
-from Application.ui.Settings.StartupScreenSettings import StartupScreenSettingsWidget
-from Application.ui.Settings.BrowserSettingsWidget import BrowserSettingsWidget
-from Application.ui.Settings.ScreensaverSettings import ScreensaverSettingsWidget
-from Application.ui.Settings.CastSettings import CastSettingsWidget
-from Application.core import corner_style
 
-AboutDeviceWidget = import_module(
-    "Application.ui.Settings.About Device.AboutDeviceSettings"
-).AboutDeviceWidget
+ControllerSettingsWidget = settings_widget("Application.ui.Settings.ControllerSettings", "ControllerSettingsWidget")
+ControlCentreShortcutWidget = settings_widget("Application.ui.Settings.ControlCentreShortcutWidget", "ControlCentreShortcutWidget")
+SoundDisplaySettingsWidget = settings_widget("Application.ui.Settings.SoundDisplaySettings", "SoundDisplaySettingsWidget")
+NetworkSettingsWidget = settings_widget("Application.ui.Settings.NetworkSettings", "NetworkSettingsWidget")
+NavigationSoundCard = settings_widget("Application.ui.Settings.NavigationSoundSettings", "NavigationSoundCard")
+BluetoothSettingsWidget = settings_widget("Application.ui.Settings.BluetoothSettings", "BluetoothSettingsWidget")
+WeatherSettingsWidget = settings_widget("Application.ui.Settings.WeatherSettings", "WeatherSettingsWidget")
+TaskManagerWidget = settings_widget("Application.ui.Settings.TaskManager.TaskManagerWidget", "TaskManagerWidget")
+UninstallAppsWidget = settings_widget("Application.ui.Settings.UninstallApps", "UninstallAppsWidget")
+UserSessionsTabs = settings_widget("Application.ui.Settings.UserNotificationStorageSettings", "UserSessionsTabs")
+NotificationSettingsWidget = settings_widget("Application.ui.Settings.UserNotificationStorageSettings", "NotificationSettingsWidget")
+NotificationInboxWidget = settings_widget("Application.ui.Settings.NotificationInboxWidget", "NotificationInboxWidget")
+AccessibilitySettingsWidget = settings_widget("Application.ui.Settings.AccessibilitySettingsWidget", "AccessibilitySettingsWidget")
+HomeProfilesWidget = settings_widget("Application.ui.Settings.HomeProfilesWidget", "HomeProfilesWidget")
+ButtonStyleWidget = settings_widget("Application.ui.Settings.ButtonStyleWidget", "ButtonStyleWidget")
+StartupScreenSettingsWidget = settings_widget("Application.ui.Settings.StartupScreenSettings", "StartupScreenSettingsWidget")
+BrowserSettingsWidget = settings_widget("Application.ui.Settings.BrowserSettingsWidget", "BrowserSettingsWidget")
+ScreensaverSettingsWidget = settings_widget("Application.ui.Settings.ScreensaverSettings", "ScreensaverSettingsWidget")
+ShanocastSettingsWidget = settings_widget("Application.ui.Settings.ShanocastSettings", "ShanocastSettingsWidget")
+AboutDeviceWidget = settings_widget("Application.ui.Settings.About Device.AboutDeviceSettings", "AboutDeviceWidget")
 
 class MenuNavButton(QPushButton):
     def __init__(self, text, parent=None):
         super().__init__(text, parent)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
 
+
+class OverflowTabBar(QTabBar):
+    def _tab_viewport(self):
+        viewport = self.rect()
+        buttons = [
+            button for button in self.findChildren(QToolButton)
+            if button.isVisible() and button.arrowType() in (Qt.ArrowType.LeftArrow, Qt.ArrowType.RightArrow)
+        ]
+        if buttons:
+            left = min(button.geometry().left() for button in buttons)
+            right = max(button.geometry().right() for button in buttons)
+            if left + right < self.width():
+                viewport.setLeft(right + 1)
+            else:
+                viewport.setRight(left - 1)
+        return viewport
+
+    def _displayed_tabs(self):
+        viewport = self._tab_viewport()
+        visible = {}
+        partial = []
+        for index in range(self.count()):
+            if not self.isTabVisible(index):
+                continue
+            rect = self.tabRect(index)
+            intersection = rect.intersected(viewport)
+            if intersection == rect and not rect.isEmpty():
+                visible[index] = rect
+            elif not intersection.isEmpty():
+                partial.append((intersection.width(), index, intersection))
+        # Keep one shortened tab usable when the viewport is narrower than every tab.
+        if not visible and partial:
+            _, index, rect = max(partial, key=lambda item: item[0])
+            visible[index] = rect
+        elif not visible and not viewport.isEmpty() and self.currentIndex() >= 0:
+            visible[self.currentIndex()] = viewport
+        return visible
+
+    def paintEvent(self, event):
+        painter = QStylePainter(self)
+        visible = self._displayed_tabs()
+        selected = self.currentIndex()
+        for index in [i for i in range(self.count()) if i != selected] + [selected]:
+            if index not in visible:
+                continue
+            option = QStyleOptionTab()
+            self.initStyleOption(option, index)
+            if option.rect != visible[index]:
+                option.rect = visible[index]
+                option.text = self.fontMetrics().elidedText(
+                    option.text, Qt.TextElideMode.ElideRight, max(0, option.rect.width() - 44)
+                )
+            painter.drawControl(QStyle.ControlElement.CE_TabBarTab, option)
+
+    def mousePressEvent(self, event):
+        position = event.position().toPoint()
+        index = self.tabAt(position)
+        visible = self._displayed_tabs()
+        if index < 0:
+            for displayed_index, rect in visible.items():
+                if rect.contains(position):
+                    self.setCurrentIndex(displayed_index)
+                    event.accept()
+                    return
+        elif index not in visible or not visible[index].contains(position):
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+
+class TerminalCommandInput(QLineEdit):
+    def __init__(self, history, parent=None):
+        super().__init__(parent)
+        self.history = history
+        self.reset_history_navigation()
+
+    def reset_history_navigation(self):
+        self.history_index = len(self.history)
+        self.draft = ""
+
+    def remember_command(self, command):
+        self.history.append(command)
+        self.reset_history_navigation()
+
+    def keyPressEvent(self, event):
+        if event.modifiers() == Qt.KeyboardModifier.NoModifier and self.history:
+            if event.key() == Qt.Key.Key_Up:
+                if self.history_index == len(self.history):
+                    self.draft = self.text()
+                if self.history_index > 0:
+                    self.history_index -= 1
+                    self.setText(self.history[self.history_index])
+                return
+            if event.key() == Qt.Key.Key_Down:
+                if self.history_index < len(self.history):
+                    self.history_index += 1
+                    self.setText(
+                        self.draft if self.history_index == len(self.history)
+                        else self.history[self.history_index]
+                    )
+                return
+        super().keyPressEvent(event)
+
+
+class ApplicationLogView(QTextEdit):
+    def __init__(self, level, parent=None):
+        super().__init__(parent)
+        self.level = level
+
+    @pyqtSlot(dict)
+    def append_log_entry(self, entry):
+        if entry.get("level") != self.level:
+            return
+        detail_str = f"\n       ↳ {entry['details']}" if entry.get("details") else ""
+        self.append(f"[{entry['timestamp']}] {entry['message']}{detail_str}")
+        self.verticalScrollBar().setValue(self.verticalScrollBar().maximum())
+
+
 class AdvancedSettingsWidget(QWidget):
+    log_entry_received = pyqtSignal(dict)
+
     def __init__(
         self, parent_launcher, dialog_instance=None, on_toggle_advanced=None,
         initial_section="general"
@@ -99,7 +217,7 @@ class AdvancedSettingsWidget(QWidget):
             ("General", "general", self.create_general_page),
             ("Background", "background", self.create_background_page),
             ("Screensaver", "screensaver", lambda: ScreensaverSettingsWidget(self.launcher)),
-            ("Cast", "cast", lambda: CastSettingsWidget(self.launcher)),
+            ("Shanocast", "shanocast", lambda: ShanocastSettingsWidget(self.launcher)),
             ("Startup", "startup", lambda: StartupScreenSettingsWidget(self.launcher)),
             ("Browser", "browser", lambda: BrowserSettingsWidget(self.launcher)),
             ("Theme", "theme", self.create_theme_page),
@@ -188,8 +306,9 @@ class AdvancedSettingsWidget(QWidget):
         self.pages = QStackedWidget()
         self.pages.setStyleSheet("background: transparent;")
 
+        self.general_tab_keys = []
         for _label, _key, build_page in self.sections:
-            self.pages.addWidget(build_page())
+            self.pages.addWidget(build_settings_page(build_page, _key))
 
         root_layout.addWidget(self.pages, stretch=1)
         self.controller_focus_overlay = SettingsFocusOverlay(self)
@@ -285,10 +404,24 @@ class AdvancedSettingsWidget(QWidget):
     def create_general_container(self):
         theme_color = self.launcher.get_theme_color() if hasattr(self.launcher, 'get_theme_color') else "#DC143C"
         self.general_tabs = QTabWidget()
+        self.general_tabs.setTabBar(OverflowTabBar())
         self.general_tabs.setStyleSheet(tab_widget_stylesheet(theme_color))
+        tab_bar = self.general_tabs.tabBar()
+        tab_bar.setUsesScrollButtons(True)
+        tab_bar.setElideMode(Qt.TextElideMode.ElideNone)
+        tab_bar.setStyleSheet("""
+            QTabBar::scroller { width: 56px; }
+            QToolButton {
+                background-color: #333333;
+                color: white;
+                border: 1px solid #777777;
+            }
+            QToolButton:hover { background-color: #555555; }
+            QToolButton:disabled { color: #777777; }
+        """)
         self.general_tab_keys = []
         for label, key, build_page in self.general_subsections:
-            self.general_tabs.addTab(build_page(), label)
+            self.general_tabs.addTab(build_settings_page(build_page, key), label)
             self.general_tab_keys.append(key)
         self.general_tabs.currentChanged.connect(self.on_general_tab_changed)
         return self.general_tabs
@@ -297,10 +430,10 @@ class AdvancedSettingsWidget(QWidget):
         theme_color = self.launcher.get_theme_color() if hasattr(self.launcher, 'get_theme_color') else "#DC143C"
         tabs = QTabWidget()
         tabs.setStyleSheet(tab_widget_stylesheet(theme_color))
-        tabs.addTab(self.create_apps_page(), "Applications")
-        tabs.addTab(self.create_icons_page(), "App Icons")
-        tabs.addTab(UninstallAppsWidget(self.launcher), "Uninstall Apps")
-        tabs.addTab(self.create_applications_module_page(), "Applications Module")
+        add_settings_tab(tabs, "Applications", "applications", self.create_apps_page)
+        add_settings_tab(tabs, "App Icons", "app_icons", self.create_icons_page)
+        add_settings_tab(tabs, "Uninstall Apps", "uninstall_apps", lambda: UninstallAppsWidget(self.launcher))
+        add_settings_tab(tabs, "Applications Module", "applications_module", self.create_applications_module_page)
         return tabs
 
     def create_applications_module_page(self):
@@ -383,6 +516,8 @@ class AdvancedSettingsWidget(QWidget):
 
     # --- TAB 2: Background ---
     def create_background_page(self):
+        from Application.ui.dialogs.file_picker import ControllerFileDialog
+
         theme_color = self.launcher.get_theme_color() if hasattr(self.launcher, 'get_theme_color') else "#DC143C"
         card = QWidget()
         card.setObjectName("settingsCard")
@@ -554,6 +689,8 @@ class AdvancedSettingsWidget(QWidget):
 
     # --- TAB 4: App Icons & Power Icon ---
     def create_icons_page(self):
+        from Application.ui.dialogs.file_picker import ControllerFileDialog
+
         theme_color = self.launcher.get_theme_color() if hasattr(self.launcher, 'get_theme_color') else "#DC143C"
         card = QWidget()
         card.setObjectName("settingsCard")
@@ -992,55 +1129,133 @@ class AdvancedSettingsWidget(QWidget):
 
         terminal_view = QTextEdit()
         terminal_view.setReadOnly(True)
-        terminal_view.setStyleSheet("""
-            QTextEdit {
-                background-color: rgba(10, 10, 10, 245);
-                color: #00FF66;
-                font-family: 'Consolas', 'Courier New', monospace;
-                font-size: 13px;
-                border: none;
-                padding: 10px;
-            }
-        """)
-        terminal_view.setPlainText("Titans Launcher Embedded Terminal initialized.\nType shell commands below and press Enter or click Run.\n\n")
+        terminal_welcome = "Titans Launcher Embedded Terminal initialized.\nType shell commands below and press Enter or click Run.\n\n"
+        terminal_view.setPlainText(terminal_welcome)
         terminal_layout.addWidget(terminal_view)
 
         input_row = QHBoxLayout()
         prompt_label = QLabel("❯")
-        prompt_label.setStyleSheet("color: #00FF66; font-weight: bold; font-size: 14px; background: transparent;")
 
-        cmd_input = QLineEdit()
-        cmd_input.setStyleSheet("""
-            QLineEdit {
-                background-color: rgba(30, 30, 30, 220);
-                color: white;
-                font-family: 'Consolas', 'Courier New', monospace;
-                padding: 8px;
-                font-size: 13px;
-                border: 1px solid rgba(255, 255, 255, 30);
-                border-radius: 6px;
-            }
-        """)
+        if not hasattr(self.launcher, "_terminal_command_history"):
+            self.launcher._terminal_command_history = []
+        cmd_input = TerminalCommandInput(self.launcher._terminal_command_history)
         cmd_input.setPlaceholderText("Enter shell command (e.g., uname -a, ps aux)...")
+
+        config = self.launcher.config
+        stored_color = config.get("_terminal_text_color", "#00ff66")
+        terminal_color = QColor(stored_color) if isinstance(stored_color, str) else QColor()
+        if not terminal_color.isValid() or terminal_color.alpha() != 255:
+            log_warning("Invalid terminal text color; using the default.")
+            terminal_color = QColor("#00ff66")
+
+        def apply_terminal_color(color):
+            name = color.name()
+            terminal_view.setStyleSheet(f"""
+                QTextEdit {{
+                    background-color: rgba(10, 10, 10, 245);
+                    color: {name};
+                    font-family: 'Consolas', 'Courier New', monospace;
+                    font-size: 13px;
+                    border: none;
+                    padding: 10px;
+                }}
+            """)
+            prompt_label.setStyleSheet(f"color: {name}; font-weight: bold; font-size: 14px; background: transparent;")
+            cmd_input.setStyleSheet(f"""
+                QLineEdit {{
+                    background-color: rgba(30, 30, 30, 220);
+                    color: {name};
+                    font-family: 'Consolas', 'Courier New', monospace;
+                    padding: 8px;
+                    font-size: 13px;
+                    border: 1px solid rgba(255, 255, 255, 30);
+                    border-radius: 6px;
+                }}
+            """)
+
+        apply_terminal_color(terminal_color)
+        color_button = QPushButton("Text Color")
+        color_button.setStyleSheet(f"background-color: {theme_color}; color: white; padding: 8px 18px; font-weight: bold; border-radius: 6px;")
+
+        def choose_terminal_color():
+            nonlocal terminal_color
+            color = QColorDialog.getColor(terminal_color, self, "Terminal Text Color")
+            if color.isValid():
+                terminal_color = color
+                apply_terminal_color(color)
+                config["_terminal_text_color"] = color.name()
+                self.launcher.save_config_file()
+
+        color_button.clicked.connect(choose_terminal_color)
+        color_row = QHBoxLayout()
+        color_row.addWidget(color_button)
+        color_row.addStretch()
+        terminal_layout.addLayout(color_row)
 
         run_btn = QPushButton("Run")
         run_btn.setStyleSheet(f"background-color: {theme_color}; color: white; padding: 8px 18px; font-weight: bold; border-radius: 6px;")
+        new_terminal_btn = QPushButton("New Terminal")
+        new_terminal_btn.setStyleSheet(f"background-color: {theme_color}; color: white; padding: 8px 18px; font-weight: bold; border-radius: 6px;")
 
         input_row.addWidget(prompt_label)
         input_row.addWidget(cmd_input)
         input_row.addWidget(run_btn)
+        input_row.addWidget(new_terminal_btn)
         terminal_layout.addLayout(input_row)
+
+        active_command = {"process": None, "resetting": False}
+
+        def stop_command(process):
+            if not process.processId():
+                process.kill()
+                return
+            try:
+                os.killpg(process.processId(), signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            except OSError as error:
+                active_command["resetting"] = False
+                message = f"Could not stop the previous command: {error}"
+                terminal_view.append(message)
+                debug_logging.error(message)
+
+        def new_terminal():
+            cmd_input.clear()
+            cmd_input.reset_history_navigation()
+            terminal_view.setPlainText(terminal_welcome)
+            process = active_command["process"]
+            if process is not None:
+                active_command["resetting"] = True
+                if process.state() == QProcess.ProcessState.Running:
+                    stop_command(process)
+            cmd_input.setFocus()
+
+        def close_terminal():
+            process = active_command["process"]
+            if process is not None:
+                process.blockSignals(True)
+                stop_command(process)
+                if process.state() != QProcess.ProcessState.NotRunning and not process.waitForFinished(1000):
+                    debug_logging.error("Could not stop the terminal command while closing the logging page.")
+
+        terminal_container.destroyed.connect(close_terminal)
 
         def execute_command():
             cmd = cmd_input.text().strip()
-            if not cmd:
+            if not cmd or active_command["process"] is not None:
                 return
+            cmd_input.remember_command(cmd)
             terminal_view.append(f"❯ {cmd}")
             cmd_input.clear()
-            process = QProcess(self)
+            process = QProcess(terminal_container)
+            parameters = QProcess.UnixProcessParameters()
+            parameters.flags = QProcess.UnixProcessFlag.CreateNewSession
+            process.setUnixProcessParameters(parameters)
             process.setProgram("/bin/sh")
             process.setArguments(["-c", cmd])
             process.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
+            active_command["process"] = process
+            active_command["resetting"] = False
             run_btn.setEnabled(False)
 
             captured_output = []
@@ -1051,7 +1266,7 @@ class AdvancedSettingsWidget(QWidget):
 
             def read_output():
                 text = bytes(process.readAllStandardOutput()).decode("utf-8", errors="replace")
-                if text:
+                if text and not active_command["resetting"]:
                     captured_output.append(text)
                     terminal_view.append(text.rstrip())
 
@@ -1061,35 +1276,45 @@ class AdvancedSettingsWidget(QWidget):
                 handled["value"] = True
                 timeout_timer.stop()
                 read_output()
+                resetting = active_command["resetting"]
+                active_command["process"] = None
+                active_command["resetting"] = False
                 run_btn.setEnabled(True)
 
+                if resetting:
+                    process.deleteLater()
+                    return
                 if error_message:
                     err_msg = f"Execution error: {error_message}"
                     terminal_view.append(err_msg)
-                    logger.error(err_msg)
+                    debug_logging.error(err_msg)
                 elif timed_out["value"]:
                     err_msg = "Execution error: command timed out after 15 seconds"
                     terminal_view.append(err_msg)
-                    logger.error(err_msg)
+                    debug_logging.error(err_msg)
                 else:
                     output = "".join(captured_output).strip()
                     if not output:
                         terminal_view.append("[Command executed successfully with no output]")
-                    logger.info(f"Terminal Command (exit {exit_code}): {cmd}", details=output[:300])
+                    debug_logging.info(f"Terminal Command (exit {exit_code}): {cmd}", details=output[:300])
                 process.deleteLater()
 
+            process.started.connect(
+                lambda: stop_command(process) if active_command["resetting"] else None
+            )
             process.readyReadStandardOutput.connect(read_output)
             process.finished.connect(lambda exit_code, _status: finish_command(exit_code))
             process.errorOccurred.connect(
                 lambda error: finish_command(error_message=process.errorString())
                 if error == QProcess.ProcessError.FailedToStart else None
             )
-            timeout_timer.timeout.connect(lambda: (timed_out.__setitem__("value", True), process.kill()))
+            timeout_timer.timeout.connect(lambda: (timed_out.__setitem__("value", True), stop_command(process)))
             timeout_timer.start(15000)
             process.start()
 
         run_btn.clicked.connect(execute_command)
         cmd_input.returnPressed.connect(execute_command)
+        new_terminal_btn.clicked.connect(new_terminal)
 
         self.log_main_tabs.addTab(terminal_container, "Terminal")
 
@@ -1112,7 +1337,7 @@ class AdvancedSettingsWidget(QWidget):
         ]
 
         for level_key, level_label, color_code in levels:
-            view = QTextEdit()
+            view = ApplicationLogView(level_key)
             view.setReadOnly(True)
             view.setStyleSheet(f"""
                 QTextEdit {{
@@ -1126,6 +1351,7 @@ class AdvancedSettingsWidget(QWidget):
             """)
             self.log_views[level_key] = view
             self.level_tabs.addTab(view, level_label)
+            self.log_entry_received.connect(view.append_log_entry, Qt.ConnectionType.QueuedConnection)
 
         app_log_layout.addWidget(self.level_tabs)
 
@@ -1151,7 +1377,7 @@ class AdvancedSettingsWidget(QWidget):
 
         def reload_logs():
             for lvl_key, view in self.log_views.items():
-                entries = logger.get_logs(lvl_key)
+                entries = debug_logging.get_logs(lvl_key)
                 lines = []
                 for e in entries:
                     detail_str = f"\n       ↳ {e['details']}" if e.get('details') else ""
@@ -1162,12 +1388,12 @@ class AdvancedSettingsWidget(QWidget):
         def clear_current():
             current_idx = self.level_tabs.currentIndex()
             current_level = levels[current_idx][0]
-            logger.clear(current_level)
+            debug_logging.clear(current_level)
             reload_logs()
 
         def clear_all():
             if QMessageBox.question(self, "Clear Logs", "Are you sure you want to clear all logs?") == QMessageBox.StandardButton.Yes:
-                logger.clear()
+                debug_logging.clear()
                 reload_logs()
 
         def open_file():
@@ -1187,16 +1413,10 @@ class AdvancedSettingsWidget(QWidget):
         refresh_btn.clicked.connect(reload_logs)
         open_file_btn.clicked.connect(open_file)
 
-        def on_log_emitted(entry):
-            lvl = entry.get("level")
-            if lvl in self.log_views:
-                view = self.log_views[lvl]
-                detail_str = f"\n       ↳ {entry['details']}" if entry.get('details') else ""
-                log_line = f"[{entry['timestamp']}] {entry['message']}{detail_str}"
-                view.append(log_line)
-                view.verticalScrollBar().setValue(view.verticalScrollBar().maximum())
-
-        logger.add_listener(on_log_emitted)
+        listener = self.log_entry_received.emit
+        debug_logging.add_listener(listener)
+        remove_listener = debug_logging.remove_listener
+        app_log_container.destroyed.connect(lambda: remove_listener(listener))
         reload_logs()
 
         self.log_main_tabs.addTab(app_log_container, "Application Logs")
@@ -1241,7 +1461,7 @@ class AdvancedSettingsWidget(QWidget):
         refresh_system_logs_button.setStyleSheet(f"background-color: {theme_color}; color: white; padding: 8px 16px; font-weight: bold; border-radius: 6px;")
         system_log_layout.addWidget(refresh_system_logs_button, alignment=Qt.AlignmentFlag.AlignLeft)
 
-        system_log_process = QProcess(self)
+        system_log_process = QProcess(system_log_container)
         system_log_process.setProcessChannelMode(QProcess.ProcessChannelMode.SeparateChannels)
         system_log_output = bytearray()
         system_log_error = bytearray()
@@ -1334,9 +1554,19 @@ class AdvancedSettingsWidget(QWidget):
             if error == QProcess.ProcessError.FailedToStart else None
         )
         refresh_system_logs_button.clicked.connect(refresh_system_logs)
-        system_log_timer = QTimer(self)
+        system_log_timer = QTimer(system_log_container)
         system_log_timer.timeout.connect(refresh_system_logs)
         system_log_timer.start(15000)
+
+        def close_system_logs():
+            system_log_timer.stop()
+            system_log_process.blockSignals(True)
+            if system_log_process.state() != QProcess.ProcessState.NotRunning:
+                system_log_process.kill()
+                if not system_log_process.waitForFinished(1000):
+                    debug_logging.error("Could not stop the system log refresh while closing the logging page.")
+
+        system_log_container.destroyed.connect(close_system_logs)
         refresh_system_logs()
 
         self.log_main_tabs.addTab(system_log_container, "System Logs")

@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from PyQt6.QtCore import QThread, Qt, pyqtSignal
 from PyQt6.QtGui import QKeySequence
 
-from Application.ui.Settings.Logger import log_error, log_warning
+from Application.ui.Settings.DebugLogging import log_error, log_warning
 
 
 _MODIFIERS = (

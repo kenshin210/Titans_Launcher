@@ -12,7 +12,7 @@ from Application.core.file_check import check_launcher, check_packages
 from Application.core.packages import run_pacman
 from Application.styles import load_stylesheet
 from Application.ui.Settings.AsyncTask import TaskRunnerMixin
-from Application.ui.Settings.Logger import log_info, log_warning
+from Application.ui.Settings.DebugLogging import log_info, log_warning
 from Application.core.privilege_manager import get_privilege_manager
 
 device_styles = import_module("Application.ui.Settings.About Device.DeviceStyles")

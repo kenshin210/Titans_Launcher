@@ -14,7 +14,7 @@ from PyQt6.QtWidgets import (
 )
 
 from Application.core import button_style, corner_style
-from Application.ui.Settings.Logger import log_info
+from Application.ui.Settings.DebugLogging import log_info
 
 FIELD_STYLE = (
     "background-color: rgba(40, 40, 40, 200); color: white; padding: 10px; font-size: 14px; "

@@ -16,7 +16,7 @@ from Application.core.corner_style import corner_radius
 from Application.styles import load_stylesheet
 from Application.ui.dialogs.themed_message_box import ThemedMessageBox
 from Application.ui.Settings.AsyncTask import TaskRunnerMixin, command_error, run_command
-from Application.ui.Settings.Logger import log_info, log_warning
+from Application.ui.Settings.DebugLogging import log_info, log_warning
 
 CARD_WIDTH = 230
 CARD_HEIGHT = 250

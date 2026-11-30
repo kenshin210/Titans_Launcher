@@ -21,7 +21,7 @@ from PyQt6.QtCore import Qt
 from Application.ui.dialogs.file_picker import ControllerFileDialog
 from Application.styles import load_stylesheet
 from Application.ui.Settings.AsyncTask import TaskRunnerMixin, command_error, run_command
-from Application.ui.Settings.Logger import log_info, log_warning
+from Application.ui.Settings.DebugLogging import log_info, log_warning
 from Application.ui.Settings.WifiSettings import split_terse
 
 VPN_TYPES = {"vpn", "wireguard"}

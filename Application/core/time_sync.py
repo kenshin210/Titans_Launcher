@@ -11,7 +11,7 @@ except ImportError:  # no tz database on this system
     def available_timezones():
         return set()
 
-from Application.ui.Settings.Logger import log_info, log_warning
+from Application.ui.Settings.DebugLogging import log_info, log_warning
 
 
 def fetch_ntp_time(server_address, offset_hours):

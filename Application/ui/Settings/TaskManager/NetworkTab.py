@@ -14,7 +14,7 @@ from Application.core.netstats import NetworkSampler
 from Application.core.processes import format_bytes, format_rate
 from Application.styles import load_stylesheet
 from Application.ui.Settings.AsyncTask import TaskRunnerMixin
-from Application.ui.Settings.Logger import log_warning
+from Application.ui.Settings.DebugLogging import log_warning
 
 REFRESH_INTERVAL_MS = 2000
 

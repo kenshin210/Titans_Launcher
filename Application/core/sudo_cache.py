@@ -19,7 +19,7 @@ from PyQt6.QtGui import QIcon
 from PyQt6.QtCore import Qt
 
 from Application.core.privilege_manager import get_privilege_manager
-from Application.ui.Settings.Logger import log_info, log_warning
+from Application.ui.Settings.DebugLogging import log_info, log_warning
 
 
 class CredentialCacheDialog(QDialog):

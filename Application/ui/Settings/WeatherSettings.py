@@ -5,7 +5,7 @@ from PyQt6.QtWidgets import (
 )
 from PyQt6.QtCore import Qt
 
-from Application.ui.Settings.Logger import log_info
+from Application.ui.Settings.DebugLogging import log_info
 
 
 class WeatherSettingsWidget(QWidget):

@@ -23,6 +23,7 @@ from Application.core.notification_system import NotificationCategory, Notificat
 from Application.core.storage_manager import StorageManager
 from Application.core.user_manager import UserManager, UserManagerError
 from Application.ui.Settings.tab_style import tab_widget_stylesheet
+from Application.ui.Settings.module_recovery import add_settings_tab
 
 
 class UserSessionsSettingsWidget(QWidget):
@@ -378,4 +379,7 @@ class UserSessionsTabs(QTabWidget):
         super().__init__()
         theme_color = launcher.get_theme_color() if hasattr(launcher, "get_theme_color") else "#DC143C"
         self.setStyleSheet(tab_widget_stylesheet(theme_color))
-        self.addTab(UserSessionsSettingsWidget(launcher), "Users & Sessions")
+        add_settings_tab(
+            self, "Users & Sessions", "users_sessions",
+            lambda: UserSessionsSettingsWidget(launcher),
+        )

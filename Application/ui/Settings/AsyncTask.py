@@ -4,7 +4,7 @@ import time
 from PyQt6 import sip
 from PyQt6.QtCore import QThread, pyqtSignal
 
-from Application.ui.Settings.Logger import log_warning
+from Application.ui.Settings.DebugLogging import log_warning
 
 
 def run_command(command, timeout=10, input_text=None):

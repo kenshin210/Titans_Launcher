@@ -31,12 +31,13 @@ from PyQt6.QtGui import (
 )
 from .styles import load_stylesheet
 
-from Application.ui.Settings.Logger import (
+from Application.ui.Settings.DebugLogging import (
     install_excepthook,
     log_critical,
     log_error,
     log_info,
     log_warning,
+    record_debug_code,
 )
 
 install_excepthook()
@@ -60,7 +61,12 @@ from .core.controller import (
     map_raw_input,
 )
 from .core.global_shortcut import GlobalShortcutListener
-from .core.browser_controller import BrowserController, VirtualKeyboard
+from .core.browser_controller import (
+    BrowserController,
+    VirtualKeyboard,
+    is_wayland_session,
+    wayland_virtual_input_guidance,
+)
 from .core.proxy import proxy_environment
 from .core.sound import NavigationSoundPlayer
 from .core.time_sync import fetch_ntp_time, start_ntp_sync_thread
@@ -87,9 +93,9 @@ from .core.privilege_manager import get_privilege_manager
 from .core.sudo_cache import get_credential_cache
 from .core.home_profiles import home_application_pages, normalize_home_profiles
 from .core.user_manager import current_user_display_name
-from .core.cast_devices import scan_cast_devices
 from .core import button_style, corner_style
 from .core.accessibility import text_scale_percent
+from .ui.Settings.module_recovery import build_settings_failure_page
 from .ui.Settings.controller_focus import SettingsFocusOverlay
 from .ui.widgets.control_centre_overlay import ControlCentreOverlay
 from .ui.widgets.screensaver import Screensaver
@@ -146,12 +152,6 @@ class MainApp(QWidget, TaskRunnerMixin):
         corner_style.set_corner_style(self.config.get("_corner_style", corner_style.ROUNDED))
         self.initUI()
         self.screensaver = Screensaver(self)
-        self._cast_scan_in_progress = False
-        self._cast_pending_refresh = False
-        self._cast_timer = QTimer(self)
-        self._cast_timer.timeout.connect(self.refresh_cast_status)
-        self._cast_timer.start(60000)
-        self.refresh_cast_status()
         self._control_centre_shortcut = QShortcut(
             QKeySequence(self.config.get("_control_centre_shortcut", "Ctrl+Shift+Space")),
             self,
@@ -193,41 +193,6 @@ class MainApp(QWidget, TaskRunnerMixin):
     def controller_initialized(self):
         self._startup_controller_ready = True
         self.startup_ready.emit()
-
-    def refresh_cast_status(self):
-        identifier = self.config.get("_cast_device_id", "")
-        if not isinstance(identifier, str) or not identifier:
-            self.cast_status_label.hide()
-            return
-        if self._cast_scan_in_progress:
-            self._cast_pending_refresh = True
-            return
-        self._cast_scan_in_progress = True
-        self.cast_status_label.setText("Cast: checking...")
-        self.cast_status_label.show()
-        self.run_async(lambda: scan_cast_devices(identifier), lambda result: self._cast_finished(identifier, result))
-
-    def _cast_finished(self, identifier, result):
-        self._cast_scan_in_progress = False
-        current = self.config.get("_cast_device_id", "")
-        if current == identifier:
-            if isinstance(result, Exception):
-                log_warning(f"Cast status check failed: {result}")
-                self.cast_status_label.setText("Cast: unavailable")
-                self.cast_status_label.setToolTip(f"Cast status check failed: {result}")
-            else:
-                _devices, status = result
-                if status is None:
-                    self.cast_status_label.setText("Cast: not found")
-                    self.cast_status_label.setToolTip("The selected receiver was not discovered.")
-                else:
-                    name = " ".join(status.device.name.split())[:60]
-                    activity = "idle" if status.idle else (status.application or "active")
-                    self.cast_status_label.setText(f"Cast: {name} ({' '.join(activity.split())[:60]})")
-                    self.cast_status_label.setToolTip("Status of the selected external Cast receiver.")
-        if self._cast_pending_refresh or current != identifier:
-            self._cast_pending_refresh = False
-            self.refresh_cast_status()
 
     def reload_controller_profile(self):
         profile_name = self.config.get("_controller_profile", "Xbox Controller.json")
@@ -352,7 +317,7 @@ class MainApp(QWidget, TaskRunnerMixin):
             return
         if action and self.stacked_widget.currentWidget() == self.settings_page:
             settings_widget = getattr(self, "current_settings_widget", None)
-            if settings_widget and handle_settings_navigation(settings_widget, action):
+            if hasattr(settings_widget, "nav_buttons") and handle_settings_navigation(settings_widget, action):
                 return
         if action and self.stacked_widget.currentWidget() == self.home_page:
             if handle_home_navigation(self, action):
@@ -366,7 +331,7 @@ class MainApp(QWidget, TaskRunnerMixin):
         elif action in ("previous_tab", "next_tab"):
             settings_widget = getattr(self, "current_settings_widget", None)
             direction = -1 if action == "previous_tab" else 1
-            if self.stacked_widget.currentWidget() == self.settings_page and settings_widget:
+            if self.stacked_widget.currentWidget() == self.settings_page and hasattr(settings_widget, "navigate_embedded_tabs"):
                 settings_widget.navigate_embedded_tabs(direction)
 
             elif self.stacked_widget.currentWidget() == self.home_page and self.applications_module_enabled():
@@ -429,9 +394,14 @@ class MainApp(QWidget, TaskRunnerMixin):
                     owned_device = True
                 except (ImportError, OSError) as error:
                     log_error(f"Could not enable external on-screen keyboard: {error}")
-                    self.show_shortcut_keyboard_error(
-                        f"External text entry requires python-evdev and write access to /dev/uinput:\n{error}",
+                    message = (
+                        "External text entry requires python-evdev and write access "
+                        f"to /dev/uinput:\n{error}"
                     )
+                    if is_wayland_session():
+                        self.show_wayland_virtual_input_error(message)
+                    else:
+                        self.show_shortcut_keyboard_error(message)
                     return
             dialog = OnScreenKeyboard(
                 None, "Type in active application", theme_color=self.get_theme_color(),
@@ -478,7 +448,10 @@ class MainApp(QWidget, TaskRunnerMixin):
             self.disable_browser_controller(error)
         else:
             log_error(f"External keyboard input failed: {error}")
-            self.show_shortcut_keyboard_error(str(error))
+            if is_wayland_session():
+                self.show_wayland_virtual_input_error(str(error))
+            else:
+                self.show_shortcut_keyboard_error(str(error))
 
     def show_shortcut_keyboard_error(self, message):
         dialog = ThemedMessageBox(None, title="On-screen Keyboard", message=message, theme_color=self.get_theme_color())
@@ -495,6 +468,18 @@ class MainApp(QWidget, TaskRunnerMixin):
         dialog.finished.connect(closed)
         dialog.show()
 
+    def show_wayland_virtual_input_error(self, message):
+        if not is_wayland_session():
+            self.show_shortcut_keyboard_error(message)
+            return
+        record_debug_code(
+            "WAYLAND-UINPUT-001",
+            "Wayland Input",
+            "Virtual input failed on Wayland",
+            str(message),
+        )
+        self.show_shortcut_keyboard_error(wayland_virtual_input_guidance(message))
+
     def handle_browser_pointer_error(self, message):
         if self.launcher_sleeping and self.browser_controller:
             self.browser_controller_error = f"External app cursor unavailable: {message}"
@@ -505,6 +490,8 @@ class MainApp(QWidget, TaskRunnerMixin):
         self.controller_thread.set_browser_pointer_enabled(False)
         self.browser_controller.close()
         self.browser_controller = None
+        if is_wayland_session():
+            self.show_wayland_virtual_input_error(str(error))
 
     def handle_confirmation_dialog_input(self, action):
         if action not in ("left", "right"):
@@ -633,7 +620,7 @@ class MainApp(QWidget, TaskRunnerMixin):
         self.setWindowTitle("Application Launcher")
         self.setWindowFlag(Qt.WindowType.FramelessWindowHint, True)
         self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
-        self.showMaximized()
+        self.showFullScreen()
 
         self.bg_label = QLabel(self)
         self.bg_label.setObjectName("launcherBackground")
@@ -728,10 +715,6 @@ class MainApp(QWidget, TaskRunnerMixin):
         self.power_btn.setMenu(self.power_menu)
         self.update_power_button_display()
         self.battery_indicator = BatteryIndicator(self.config, self)
-        self.cast_status_label = QLabel()
-        self.cast_status_label.setTextFormat(Qt.TextFormat.PlainText)
-        self.cast_status_label.setStyleSheet("background: transparent; color: #FFFFFF;")
-        top_layout.addWidget(self.cast_status_label, alignment=Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop)
         top_layout.addWidget(self.battery_indicator, alignment=Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop)
         
         # Add WiFi indicator between battery and power button
@@ -1586,10 +1569,16 @@ class MainApp(QWidget, TaskRunnerMixin):
                     self.browser_controller = BrowserController()
                 except (ImportError, OSError) as error:
                     log_error(f"Could not enable external app cursor control: {error}")
-                    self.show_error_overlay(
-                        "Controller Unavailable",
-                        f"External app cursor control requires python-evdev and write access to /dev/uinput:\n{error}"
-                    )
+                    if is_wayland_session():
+                        self.show_wayland_virtual_input_error(
+                            f"External app cursor control requires python-evdev and write access to /dev/uinput:\n{error}"
+                        )
+                    else:
+                        self.show_error_overlay(
+                            "Controller Unavailable",
+                            "External app cursor control requires python-evdev and write access "
+                            f"to /dev/uinput:\n{error}"
+                        )
 
         try:
             log_info(f"Spawning application process: {' '.join(cmd_list)}")
@@ -1678,7 +1667,7 @@ class MainApp(QWidget, TaskRunnerMixin):
         self.active_app_is_firefox = False
         self.launcher_sleeping = False
         self.controller_back_suppressed_until = time.monotonic() + 1.0
-        self.showMaximized()
+        self.showFullScreen()
         if getattr(self, "_launcher_update_restart_pending", False):
             QTimer.singleShot(0, self.prompt_restart_after_update)
         if hasattr(self, "clock_timer"):
@@ -1715,6 +1704,14 @@ class MainApp(QWidget, TaskRunnerMixin):
                 tb = traceback.format_exc()
                 log_critical(f"CRASH in show_settings_page: {e}", details=tb)
                 traceback.print_exc()
+                while self.settings_container.count():
+                    item = self.settings_container.takeAt(0)
+                    if item.widget():
+                        item.widget().deleteLater()
+                fallback = build_settings_failure_page("Settings panel", e, tb)
+                self.current_settings_widget = fallback
+                self.settings_container.addWidget(fallback)
+                self.stacked_widget.setCurrentWidget(self.settings_page)
             return
 
         self.animate_transition_to_settings()
@@ -2021,10 +2018,12 @@ class MainApp(QWidget, TaskRunnerMixin):
 
         def on_toggle_advanced(checked):
             log_info(f"Toggled settings advanced mode: {checked}")
-            self.config["_advanced_mode"] = checked
-            self.save_config_file()
-            self.build_settings_view(checked)
-            self.current_settings_widget.focus_current_menu_item()
+            if self.build_settings_view(checked):
+                self.config["_advanced_mode"] = checked
+                self.save_config_file()
+                self.current_settings_widget.focus_current_menu_item()
+            else:
+                self.back_btn.setFocus()
 
         try:
             if is_advanced:
@@ -2037,16 +2036,25 @@ class MainApp(QWidget, TaskRunnerMixin):
                 self.current_settings_widget = BasicSettingsWidget(
                     self, self, on_toggle_advanced, initial_section=selected_section
                 )
+            self.back_btn = self.current_settings_widget.back_btn
         except Exception as e:
             import traceback
             tb = traceback.format_exc()
             log_critical(f"Failed to load {'Advanced' if is_advanced else 'Basic'} settings widget: {e}", details=tb)
-            raise
+            self.current_settings_widget = build_settings_failure_page(
+                "Advanced settings" if is_advanced else "Basic settings",
+                e,
+                tb,
+            )
 
-        if hasattr(self.current_settings_widget, 'back_btn'):
-            self.back_btn = self.current_settings_widget.back_btn
+            self.back_btn = QPushButton("Back to Launcher", self.current_settings_widget)
+            self.back_btn.clicked.connect(self.show_home_page)
+            self.current_settings_widget.layout().addWidget(self.back_btn)
+            self.settings_container.addWidget(self.current_settings_widget)
+            return False
 
         self.settings_container.addWidget(self.current_settings_widget)
+        return True
 
     def keyPressEvent(self, event):
         if event.key() == Qt.Key.Key_Escape:
