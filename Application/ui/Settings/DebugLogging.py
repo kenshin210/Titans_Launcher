@@ -5,6 +5,13 @@ import threading
 import sys
 import hashlib
 
+from Application.ui.Settings.log_storage import (
+    append_log_line,
+    bound_log_fields,
+    clear_log_file,
+    read_recent_log_lines,
+)
+
 LOG_DIR = Path.home() / ".config" / "Titans-shell"
 LOG_FILE = LOG_DIR / "application.log"
 DEBUG_CODE_DIR = LOG_DIR / "debug-codes"
@@ -112,11 +119,12 @@ class DebugLogging:
         """
         now = datetime.now()
         timestamp = now.strftime("%Y-%m-%d %H:%M:%S")
+        message, details = bound_log_fields(message, details)
         entry = {
             "timestamp": timestamp,
             "level": level,
-            "message": str(message).strip(),
-            "details": str(details).strip() if details else ""
+            "message": message,
+            "details": details
         }
 
         with self.lock:
@@ -132,9 +140,11 @@ class DebugLogging:
 
             # Write to disk
             try:
-                with open(LOG_FILE, "a", encoding="utf-8") as f:
-                    detail_str = f" | Details: {entry['details']}" if entry['details'] else ""
-                    f.write(f"[{timestamp}] [{level.upper()}] {entry['message']}{detail_str}\n")
+                detail_str = f" | Details: {entry['details']}" if entry['details'] else ""
+                append_log_line(
+                    LOG_FILE,
+                    f"[{timestamp}] [{level.upper()}] {entry['message']}{detail_str}\n",
+                )
             except Exception as e:
                 print(f"[Log File Write Error]: {e}")
 
@@ -180,8 +190,10 @@ class DebugLogging:
                     self.logs[k].clear()
                 self.all_logs.clear()
                 try:
-                    with open(LOG_FILE, "w", encoding="utf-8") as f:
-                        f.write(f"[{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}] [INFORMATION] Logs cleared by user.\n")
+                    clear_log_file(
+                        LOG_FILE,
+                        f"[{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}] [INFORMATION] Logs cleared by user.\n",
+                    )
                 except Exception:
                     pass
 
@@ -192,46 +204,43 @@ class DebugLogging:
         if not LOG_FILE.exists():
             return
         try:
-            with open(LOG_FILE, "r", encoding="utf-8", errors="replace") as f:
-                lines = f.readlines()
-                # Parse recent lines
-                for line in lines[-400:]:
-                    line = line.strip()
-                    if not line.startswith("["):
-                        continue
-                    try:
-                        time_part = line[1:20]
-                        rest = line[22:]
-                        if rest.startswith("["):
-                            lvl_end = rest.find("]")
-                            lvl_str = rest[1:lvl_end]
-                            msg_full = rest[lvl_end+2:]
+            for line in read_recent_log_lines(LOG_FILE, 400):
+                line = line.strip()
+                if not line.startswith("["):
+                    continue
+                try:
+                    time_part = line[1:20]
+                    rest = line[22:]
+                    if rest.startswith("["):
+                        lvl_end = rest.find("]")
+                        lvl_str = rest[1:lvl_end]
+                        msg_full = rest[lvl_end+2:]
 
-                            # Match level
-                            lvl_map = {
-                                "CRITICAL": "Critical",
-                                "ERROR": "Error",
-                                "WARNING": "Warning",
-                                "INFORMATION": "Information",
-                                "INFO": "Information"
-                            }
-                            level = lvl_map.get(lvl_str.upper(), "Information")
-                            msg = msg_full
-                            details = ""
-                            if " | Details: " in msg_full:
-                                msg, details = msg_full.split(" | Details: ", 1)
+                        # Match level
+                        lvl_map = {
+                            "CRITICAL": "Critical",
+                            "ERROR": "Error",
+                            "WARNING": "Warning",
+                            "INFORMATION": "Information",
+                            "INFO": "Information"
+                        }
+                        level = lvl_map.get(lvl_str.upper(), "Information")
+                        msg = msg_full
+                        details = ""
+                        if " | Details: " in msg_full:
+                            msg, details = msg_full.split(" | Details: ", 1)
 
-                            entry = {
-                                "timestamp": time_part,
-                                "level": level,
-                                "message": msg,
-                                "details": details
-                            }
-                            if level in self.logs:
-                                self.logs[level].append(entry)
-                            self.all_logs.append(entry)
-                    except Exception:
-                        continue
+                        entry = {
+                            "timestamp": time_part,
+                            "level": level,
+                            "message": msg,
+                            "details": details
+                        }
+                        if level in self.logs:
+                            self.logs[level].append(entry)
+                        self.all_logs.append(entry)
+                except Exception:
+                    continue
         except Exception as e:
             print(f"[Log Disk Read Error]: {e}")
 

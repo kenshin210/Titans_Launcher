@@ -22,6 +22,7 @@ from datetime import datetime
 logger = logging.getLogger(__name__)
 
 _VALID_APP_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
+MAX_RETAINED_APP_HISTORY = 100
 
 
 class AppState(Enum):
@@ -100,6 +101,17 @@ class ApplicationManager:
 
     def _save_app_state(self) -> None:
         """Save current application state."""
+        completed_apps = sorted(
+            (
+                (app.terminated_at or app.launched_at or "", app_id)
+                for app_id, app in self.running_apps.items()
+                if app.state in (AppState.STOPPED.value, AppState.CRASHED.value)
+            ),
+            reverse=True,
+        )
+        for _timestamp, app_id in completed_apps[MAX_RETAINED_APP_HISTORY:]:
+            del self.running_apps[app_id]
+
         temporary_path = None
         try:
             data = {

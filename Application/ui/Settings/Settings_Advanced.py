@@ -147,6 +147,12 @@ class OverflowTabBar(QTabBar):
         super().mousePressEvent(event)
 
 
+MAX_TERMINAL_COMMAND_HISTORY = 500
+MAX_TERMINAL_COMMAND_OUTPUT_CHARS = 64 * 1024
+MAX_TERMINAL_VIEW_BLOCKS = 1000
+MAX_LOG_VIEW_BLOCKS = 2000
+
+
 class TerminalCommandInput(QLineEdit):
     def __init__(self, history, parent=None):
         """Create the terminal input bound to a shared command history list."""
@@ -162,6 +168,7 @@ class TerminalCommandInput(QLineEdit):
     def remember_command(self, command):
         """Append an executed command to the history and reset navigation."""
         self.history.append(command)
+        del self.history[:-MAX_TERMINAL_COMMAND_HISTORY]
         self.reset_history_navigation()
 
     def keyPressEvent(self, event):
@@ -194,6 +201,7 @@ class ApplicationLogView(QTextEdit):
         """Create a log view that only displays entries of the given level."""
         super().__init__(parent)
         self.level = level
+        self.document().setMaximumBlockCount(MAX_LOG_VIEW_BLOCKS)
 
     @pyqtSlot(dict)
     def append_log_entry(self, entry):
@@ -1235,6 +1243,7 @@ class AdvancedSettingsWidget(QWidget):
 
         terminal_view = QTextEdit()
         terminal_view.setReadOnly(True)
+        terminal_view.document().setMaximumBlockCount(MAX_TERMINAL_VIEW_BLOCKS)
         terminal_welcome = "Titans Shell Embedded Terminal initialized.\nType shell commands below and press Enter or click Run.\n\n"
         terminal_view.setPlainText(terminal_welcome)
         terminal_layout.addWidget(terminal_view)
@@ -1379,7 +1388,9 @@ class AdvancedSettingsWidget(QWidget):
             active_command["resetting"] = False
             run_btn.setEnabled(False)
 
-            captured_output = []
+            captured_output = ""
+            displayed_output_chars = {"value": 0}
+            output_truncated = {"value": False}
             timed_out = {"value": False}
             handled = {"value": False}
             timeout_timer = QTimer(process)
@@ -1387,10 +1398,24 @@ class AdvancedSettingsWidget(QWidget):
 
             def read_output():
                 """Append any new command output to the terminal view."""
+                nonlocal captured_output
                 text = bytes(process.readAllStandardOutput()).decode("utf-8", errors="replace")
                 if text and not active_command["resetting"]:
-                    captured_output.append(text)
-                    terminal_view.append(text.rstrip())
+                    capture_remaining = max(0, 300 - len(captured_output))
+                    if capture_remaining:
+                        captured_output += text[:capture_remaining]
+
+                    display_remaining = max(
+                        0,
+                        MAX_TERMINAL_COMMAND_OUTPUT_CHARS - displayed_output_chars["value"],
+                    )
+                    if display_remaining:
+                        displayed = text[:display_remaining]
+                        terminal_view.append(displayed.rstrip())
+                        displayed_output_chars["value"] += len(displayed)
+                    if len(text) > display_remaining and not output_truncated["value"]:
+                        terminal_view.append("[Command output truncated after 64 KiB.]")
+                        output_truncated["value"] = True
 
             def finish_command(exit_code=None, error_message=None):
                 """Finalize the command once: drain output, report errors or timeout.
@@ -1420,7 +1445,7 @@ class AdvancedSettingsWidget(QWidget):
                     terminal_view.append(err_msg)
                     debug_logging.error(err_msg)
                 else:
-                    output = "".join(captured_output).strip()
+                    output = captured_output.strip()
                     if not output:
                         terminal_view.append("[Command executed successfully with no output]")
                     debug_logging.info(f"Terminal Command (exit {exit_code}): {cmd}", details=output[:300])
@@ -1570,6 +1595,7 @@ class AdvancedSettingsWidget(QWidget):
         for level_name, color_code in system_log_levels:
             view = QTextEdit()
             view.setReadOnly(True)
+            view.document().setMaximumBlockCount(MAX_LOG_VIEW_BLOCKS)
             view.setStyleSheet(f"""
                 QTextEdit {{
                     background-color: rgba(10, 10, 10, 245);
