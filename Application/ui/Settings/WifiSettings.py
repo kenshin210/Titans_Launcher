@@ -28,11 +28,17 @@ def split_terse(line):
 
 
 class WifiSettingsWidget(QWidget, TaskRunnerMixin):
-    def __init__(self, launcher):
+    def __init__(self, shell):
+        """Build the Wi-Fi settings page and start the initial refresh.
+
+        Locates nmcli, assembles the quick-connect, available, and saved
+        network cards, then kicks off an async refresh of radio state,
+        saved connections, and nearby networks.
+        """
         super().__init__()
-        self.launcher = launcher
+        self.shell = shell
         self.setObjectName("soundDisplaySettings")
-        self.setStyleSheet(load_stylesheet(theme_color=launcher.get_theme_color()))
+        self.setStyleSheet(load_stylesheet(theme_color=shell.get_theme_color()))
         self.nmcli = shutil.which("nmcli")
         self.wifi_device = None
         self.wifi_devices = []
@@ -57,12 +63,14 @@ class WifiSettingsWidget(QWidget, TaskRunnerMixin):
         self.refresh_all()
 
     def _make_button(self, text, handler):
+        """Create a styled push button wired to the given click handler."""
         button = QPushButton(text)
         button.setObjectName("soundDisplayButton")
         button.clicked.connect(handler)
         return button
 
     def _build_quick_card(self):
+        """Build the Quick Connect card with the saved-network combo and buttons."""
         card = QFrame()
         card.setObjectName("soundDisplayCard")
         card_layout = QVBoxLayout(card)
@@ -90,6 +98,7 @@ class WifiSettingsWidget(QWidget, TaskRunnerMixin):
         return card
 
     def _build_available_card(self):
+        """Build the Available Networks card with scan/connect controls."""
         card = QFrame()
         card.setObjectName("soundDisplayCard")
         card_layout = QVBoxLayout(card)
@@ -121,6 +130,7 @@ class WifiSettingsWidget(QWidget, TaskRunnerMixin):
         return card
 
     def _build_saved_card(self):
+        """Build the Saved Networks card with forget and refresh actions."""
         card = QFrame()
         card.setObjectName("soundDisplayCard")
         card_layout = QVBoxLayout(card)
@@ -143,6 +153,7 @@ class WifiSettingsWidget(QWidget, TaskRunnerMixin):
         return card
 
     def _set_controls_enabled(self, enabled):
+        """Enable or disable every interactive Wi-Fi control at once."""
         for widget in (
             self.network_list, self.saved_list, self.password_input, self.scan_button,
             self.quick_combo, self.quick_button, self.phone_button,
@@ -151,6 +162,7 @@ class WifiSettingsWidget(QWidget, TaskRunnerMixin):
             widget.setEnabled(enabled)
 
     def refresh_all(self):
+        """Refresh radio state, saved networks, and the scan, or disable the page without nmcli."""
         if not self.nmcli:
             self.status.setText("Wi-Fi controls unavailable: NetworkManager (nmcli) was not found.")
             self._set_controls_enabled(False)
@@ -160,12 +172,19 @@ class WifiSettingsWidget(QWidget, TaskRunnerMixin):
         self.scan_networks()
 
     def refresh_radio(self):
+        """Asynchronously query Wi-Fi radio power and detect Wi-Fi adapters.
+
+        Updates the radio toggle label, records the available Wi-Fi devices,
+        and enables or disables the controls based on adapter presence.
+        """
         def work():
+            """Run nmcli to fetch radio state and the device list."""
             radio = run_command([self.nmcli, "radio", "wifi"])
             devices = run_command([self.nmcli, "-t", "-f", "DEVICE,TYPE,STATE", "device"])
             return radio, devices
 
         def done(result):
+            """Apply the radio/device query results to the UI."""
             if isinstance(result, Exception):
                 self.status.setText(f"Could not query Wi-Fi state: {result}")
                 return
@@ -190,12 +209,18 @@ class WifiSettingsWidget(QWidget, TaskRunnerMixin):
         self.run_async(work, done)
 
     def phone_setup(self):
+        """Open the phone-assisted Wi-Fi setup dialog.
+
+        Reuses an already-open dialog, refuses to start while another setup
+        is in progress, and warns if the optional qrcode/dbus-next packages
+        required for phone setup are missing.
+        """
         dialog = getattr(self, "_phone_dialog", None)
         if dialog is not None and dialog.isVisible():
             dialog.raise_()
             dialog.activateWindow()
             return
-        if getattr(self.launcher, "_phone_wifi_in_progress", False):
+        if getattr(self.shell, "_phone_wifi_in_progress", False):
             self.status.setText("Phone setup is still running or stopping.")
             return
         try:
@@ -208,22 +233,28 @@ class WifiSettingsWidget(QWidget, TaskRunnerMixin):
                 self, "Phone Wi-Fi Setup Unavailable",
                 "Phone setup requires the qrcode and dbus-next Python packages. "
                 "Install them in the Python environment used to launch Titans, or rerun "
-                "the Arch launcher dependency installer and start Titans with "
-                ".venv/bin/python launcher.py.",
+                "the Arch shell dependency installer and start Titans with "
+                ".venv/bin/python shell.py.",
             )
             return
         self._phone_dialog = PhoneWifiDialog(
-            self.launcher, self.wifi_devices, self.nmcli, self.refresh_all, self,
+            self.shell, self.wifi_devices, self.nmcli, self.refresh_all, self,
         )
         self._phone_dialog.show()
 
     def scan_networks(self):
+        """Rescan for nearby Wi-Fi networks and repopulate the available list.
+
+        Runs an nmcli rescan asynchronously, deduplicates SSIDs, and shows
+        signal strength, security, and connection state for each network.
+        """
         if not self.nmcli:
             return
         self.status.setText("Scanning for networks...")
         self.scan_button.setEnabled(False)
 
         def work():
+            """Run the nmcli Wi-Fi rescan and list command."""
             return run_command(
                 [self.nmcli, "-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY",
                  "device", "wifi", "list", "--rescan", "yes"],
@@ -231,6 +262,7 @@ class WifiSettingsWidget(QWidget, TaskRunnerMixin):
             )
 
         def done(result):
+            """Fill the network list from the scan output or report failure."""
             self.scan_button.setEnabled(self.wifi_device is not None)
             self.network_list.clear()
             if isinstance(result, Exception) or result.returncode != 0:
@@ -255,13 +287,16 @@ class WifiSettingsWidget(QWidget, TaskRunnerMixin):
         self.run_async(work, done)
 
     def refresh_saved(self):
+        """Reload the saved Wi-Fi connections into the list and quick-connect combo."""
         if not self.nmcli:
             return
 
         def work():
+            """List all NetworkManager connection profiles."""
             return run_command([self.nmcli, "-t", "-f", "NAME,UUID,TYPE", "connection", "show"])
 
         def done(result):
+            """Repopulate the saved list and combo with Wi-Fi profiles only."""
             self.saved_list.clear()
             self.quick_combo.clear()
             if isinstance(result, Exception) or result.returncode != 0:
@@ -277,6 +312,7 @@ class WifiSettingsWidget(QWidget, TaskRunnerMixin):
         self.run_async(work, done)
 
     def quick_connect_selected(self):
+        """Quick connect to the saved network chosen in the combo box."""
         network = self.quick_combo.currentData()
         if network is None:
             self.status.setText("There are no saved networks to quick connect to.")
@@ -284,20 +320,25 @@ class WifiSettingsWidget(QWidget, TaskRunnerMixin):
         self.quick_connect(*network)
 
     def _quick_connect_item(self, item):
+        """Quick connect to the double-clicked saved network item."""
         self.quick_connect(*item.data(Qt.ItemDataRole.UserRole))
 
     def _connect_item(self, item):
+        """Select the double-clicked available network and connect to it."""
         self.network_list.setCurrentItem(item)
         self.connect_selected()
 
     def quick_connect(self, name, uuid):
+        """Bring up a saved connection by UUID and report the outcome."""
         self.status.setText(f"Connecting to {name}...")
         self.quick_button.setEnabled(False)
 
         def work():
+            """Activate the saved connection via nmcli."""
             return run_command([self.nmcli, "connection", "up", "uuid", uuid], timeout=45)
 
         def done(result):
+            """Show the quick-connect result and rescan on success."""
             self.quick_button.setEnabled(True)
             if isinstance(result, Exception) or result.returncode != 0:
                 details = result if isinstance(result, Exception) else command_error(result)
@@ -311,6 +352,11 @@ class WifiSettingsWidget(QWidget, TaskRunnerMixin):
         self.run_async(work, done)
 
     def connect_selected(self):
+        """Connect to the highlighted available network with the entered password.
+
+        Passes any password to nmcli over stdin so it never appears in the
+        process list, then clears the field and refreshes on success.
+        """
         item = self.network_list.currentItem()
         if item is None:
             self.status.setText("Select a network to connect to.")
@@ -321,6 +367,7 @@ class WifiSettingsWidget(QWidget, TaskRunnerMixin):
         self.connect_button.setEnabled(False)
 
         def work():
+            """Connect to the SSID, supplying the password on stdin."""
             # --ask reads the password from stdin so it never appears in the process list.
             return run_command(
                 [self.nmcli, "--ask", "device", "wifi", "connect", ssid],
@@ -329,6 +376,7 @@ class WifiSettingsWidget(QWidget, TaskRunnerMixin):
             )
 
         def done(result):
+            """Report the connection result and refresh lists on success."""
             self.connect_button.setEnabled(True)
             if isinstance(result, Exception) or result.returncode != 0:
                 details = result if isinstance(result, Exception) else command_error(result)
@@ -344,13 +392,16 @@ class WifiSettingsWidget(QWidget, TaskRunnerMixin):
         self.run_async(work, done)
 
     def disconnect_current(self):
+        """Disconnect the active Wi-Fi device and rescan afterwards."""
         if not self.wifi_device:
             return
 
         def work():
+            """Disconnect the Wi-Fi device via nmcli."""
             return run_command([self.nmcli, "device", "disconnect", self.wifi_device], timeout=20)
 
         def done(result):
+            """Show the disconnect result and rescan on success."""
             if isinstance(result, Exception) or result.returncode != 0:
                 details = result if isinstance(result, Exception) else command_error(result)
                 self.status.setText(f"Could not disconnect: {details}")
@@ -361,12 +412,15 @@ class WifiSettingsWidget(QWidget, TaskRunnerMixin):
         self.run_async(work, done)
 
     def toggle_radio(self):
+        """Toggle Wi-Fi radio power based on the current button label."""
         turn_on = self.radio_button.text().endswith("On")
 
         def work():
+            """Switch the Wi-Fi radio on or off via nmcli."""
             return run_command([self.nmcli, "radio", "wifi", "on" if turn_on else "off"])
 
         def done(result):
+            """Refresh everything after the radio change or report failure."""
             if isinstance(result, Exception) or result.returncode != 0:
                 details = result if isinstance(result, Exception) else command_error(result)
                 self.status.setText(f"Could not change Wi-Fi power: {details}")
@@ -376,6 +430,7 @@ class WifiSettingsWidget(QWidget, TaskRunnerMixin):
         self.run_async(work, done)
 
     def forget_selected(self):
+        """Delete the selected saved network after user confirmation."""
         item = self.saved_list.currentItem()
         if item is None:
             self.status.setText("Select a saved network to forget.")
@@ -388,9 +443,11 @@ class WifiSettingsWidget(QWidget, TaskRunnerMixin):
             return
 
         def work():
+            """Delete the saved connection profile via nmcli."""
             return run_command([self.nmcli, "connection", "delete", "uuid", uuid])
 
         def done(result):
+            """Report the deletion result and refresh the saved list."""
             if isinstance(result, Exception) or result.returncode != 0:
                 details = result if isinstance(result, Exception) else command_error(result)
                 self.status.setText(f"Could not forget {name}: {details}")

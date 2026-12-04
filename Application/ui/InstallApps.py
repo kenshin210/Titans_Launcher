@@ -1,4 +1,4 @@
-"""Install Apps tab on the launcher home page: search the pacman repositories and install."""
+"""Install Apps tab on the shell home page: search the pacman repositories and install."""
 import hashlib
 
 from PyQt6 import sip
@@ -50,11 +50,12 @@ def package_icon(name):
 
 
 class InstallAppsWidget(QWidget, TaskRunnerMixin):
-    def __init__(self, launcher):
+    def __init__(self, shell):
+        """Build the Install Apps page: search box, status label and the scrollable results grid."""
         super().__init__()
-        self.launcher = launcher
+        self.shell = shell
         self.setObjectName("soundDisplaySettings")
-        self.setStyleSheet(load_stylesheet(theme_color=launcher.get_theme_color()))
+        self.setStyleSheet(load_stylesheet(theme_color=shell.get_theme_color()))
         self._search_id = 0
         self._loaded = False
         self._installing = False
@@ -105,18 +106,21 @@ class InstallAppsWidget(QWidget, TaskRunnerMixin):
         layout.addWidget(self.scroll, stretch=1)
 
     def showEvent(self, event):
+        """Load the suggested apps the first time the page is shown."""
         super().showEvent(event)
         if not self._loaded:
             self._loaded = True
             self.show_featured()
 
     def _run_listing(self, work, description):
+        """Run a package lookup off the UI thread, keeping only the newest request's results."""
         self._search_id += 1
         search_id = self._search_id
         self.status.setText(description)
         self.search_button.setEnabled(False)
 
         def done(result):
+            """Apply the lookup results unless a newer request superseded this one."""
             if search_id != self._search_id:
                 return
             self.search_button.setEnabled(True)
@@ -130,7 +134,9 @@ class InstallAppsWidget(QWidget, TaskRunnerMixin):
         self.run_async(work, done)
 
     def show_featured(self):
+        """List suggested packages that are not already installed."""
         def work():
+            """Collect the featured packages, excluding ones already installed."""
             installed = installed_names()
             return [app for app in featured_packages() if app["name"] not in installed]
 
@@ -139,12 +145,14 @@ class InstallAppsWidget(QWidget, TaskRunnerMixin):
         self._result_label = "Suggested apps"
 
     def search(self):
+        """Search the repositories for the typed query, or show the featured list when it is empty."""
         query = self.search_input.text().strip()
         if not query:
             self.show_featured()
             return
 
         def work():
+            """Search packages for the query, drop installed ones and cap the result count."""
             installed = installed_names()
             apps = search_packages(query, limit=300)
             return [app for app in apps if not app["installed"] and app["name"] not in installed][:96]
@@ -154,15 +162,18 @@ class InstallAppsWidget(QWidget, TaskRunnerMixin):
         self._result_label = f"Results for \"{query}\""
 
     def _column_count(self):
+        """Number of card columns that fit the current viewport width."""
         width = self.scroll.viewport().width()
         return max(1, (width + GRID_SPACING) // (CARD_WIDTH + GRID_SPACING))
 
     def resizeEvent(self, event):
+        """Re-lay out the cards when resizing changes how many columns fit."""
         super().resizeEvent(event)
         if self._apps and self._column_count() != self._columns:
             self._layout_cards()
 
     def populate(self, apps):
+        """Store the listed apps, update the status text and lay out their cards."""
         self._apps = apps
         if not apps:
             self.status.setText(self._empty_message)
@@ -171,6 +182,7 @@ class InstallAppsWidget(QWidget, TaskRunnerMixin):
         self._layout_cards()
 
     def _layout_cards(self):
+        """Clear the grid and place a card for each listed app, filling the full width."""
         while self.grid.count():
             item = self.grid.takeAt(0)
             if item.widget():
@@ -187,6 +199,7 @@ class InstallAppsWidget(QWidget, TaskRunnerMixin):
             )
 
     def _build_card(self, app):
+        """Build one package card with icon, name, version, description and an Install button."""
         card = QFrame()
         card.setObjectName("soundDisplayCard")
         card.setFixedSize(CARD_WIDTH, CARD_HEIGHT)
@@ -227,6 +240,9 @@ class InstallAppsWidget(QWidget, TaskRunnerMixin):
         return card
 
     def install(self, name):
+        """Confirm and install the named package asynchronously, updating its card
+        button and the status label with progress and the outcome.
+        """
         if self._installing:
             self.status.setText("Another install is already running.")
             return
@@ -237,7 +253,7 @@ class InstallAppsWidget(QWidget, TaskRunnerMixin):
         dialog = ThemedMessageBox(
             self.window(), title="Install App",
             message=f"Install {name} and its dependencies?",
-            theme_color=self.launcher.get_theme_color(),
+            theme_color=self.shell.get_theme_color(),
         )
         if dialog.exec() != dialog.DialogCode.Accepted:
             return
@@ -246,6 +262,7 @@ class InstallAppsWidget(QWidget, TaskRunnerMixin):
         button = self._card_buttons.get(name)
 
         def set_button(enabled, text):
+            """Update the card's button unless a newer search already replaced it."""
             # The card may have been replaced by a new search while installing.
             if button is not None and not sip.isdeleted(button):
                 button.setEnabled(enabled)
@@ -255,9 +272,11 @@ class InstallAppsWidget(QWidget, TaskRunnerMixin):
         self.status.setText(f"Installing {name}... this can take a few minutes.")
 
         def work():
+            """Run the install command with a generous timeout."""
             return run_command(command, timeout=1800)
 
         def done(result):
+            """Report the install outcome and restore the card button state."""
             self._installing = False
             failed = isinstance(result, Exception) or result.returncode != 0
             if failed:
@@ -276,10 +295,11 @@ class InstallAppsWidget(QWidget, TaskRunnerMixin):
 class InstalledAppsWidget(QWidget, TaskRunnerMixin):
     """Read-only list of the apps already installed on the device (system packages excluded)."""
 
-    def __init__(self, launcher):
+    def __init__(self, shell):
+        """Build the read-only Installed Apps page: filter box, status label and list."""
         super().__init__()
         self.setObjectName("soundDisplaySettings")
-        self.setStyleSheet(load_stylesheet(theme_color=launcher.get_theme_color()))
+        self.setStyleSheet(load_stylesheet(theme_color=shell.get_theme_color()))
         self._apps = []
 
         layout = QVBoxLayout(self)
@@ -312,13 +332,16 @@ class InstalledAppsWidget(QWidget, TaskRunnerMixin):
         layout.addWidget(self.list_widget, stretch=1)
 
     def showEvent(self, event):
+        """Reload the installed list every time the page is shown."""
         super().showEvent(event)
         self.refresh()
 
     def refresh(self):
+        """Read the removable (user-installed) packages asynchronously and show them."""
         self.status.setText("Reading installed apps...")
 
         def done(result):
+            """Store the results or the error, then reapply the text filter."""
             if isinstance(result, Exception):
                 log_warning("Installed Apps: could not read installed packages.", details=str(result))
                 self.status.setText(f"Could not read installed apps: {result}")
@@ -331,6 +354,7 @@ class InstalledAppsWidget(QWidget, TaskRunnerMixin):
         self.run_async(removable_packages, done)
 
     def apply_filter(self):
+        """Show only installed apps whose name or description matches the filter text."""
         needle = self.filter_input.text().strip().lower()
         self.list_widget.clear()
         for app in self._apps:
@@ -347,12 +371,13 @@ class InstalledAppsWidget(QWidget, TaskRunnerMixin):
 class AppsHubWidget(QWidget):
     """Install Apps tab: side navigation (Install Apps / Uninstall Apps) next to the matching page."""
 
-    def __init__(self, launcher):
+    def __init__(self, shell):
+        """Build the Apps hub: a sidebar choosing between the Installed, Install and Uninstall pages."""
         super().__init__()
         from PyQt6.QtWidgets import QStackedWidget
         from Application.ui.Settings.UninstallApps import UninstallAppsWidget
 
-        theme_color = launcher.get_theme_color()
+        theme_color = shell.get_theme_color()
         root = QHBoxLayout(self)
         root.setContentsMargins(30, 10, 30, 20)
         root.setSpacing(20)
@@ -376,9 +401,9 @@ class AppsHubWidget(QWidget):
 
         self.pages = QStackedWidget()
         self.pages.setStyleSheet("background: transparent;")
-        self.installed_page = InstalledAppsWidget(launcher)
-        self.install_page = InstallAppsWidget(launcher)
-        self.uninstall_page = UninstallAppsWidget(launcher)
+        self.installed_page = InstalledAppsWidget(shell)
+        self.install_page = InstallAppsWidget(shell)
+        self.uninstall_page = UninstallAppsWidget(shell)
         self.pages.addWidget(self.installed_page)
         self.pages.addWidget(self.install_page)
         self.pages.addWidget(self.uninstall_page)
@@ -398,6 +423,7 @@ class AppsHubWidget(QWidget):
         self.select(1)
 
     def select(self, index):
+        """Show the chosen page and restyle the sidebar buttons to highlight it."""
         self.pages.setCurrentIndex(index)
         for i, button in enumerate(self.nav_buttons):
             selected = i == index

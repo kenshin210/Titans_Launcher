@@ -21,7 +21,7 @@ FILTER_PATTERN = re.compile(r"^(.*?)\s*\((.*)\)\s*$")
 
 
 def resolve_theme_color(widget):
-    """Theme colour of the launcher window that owns `widget`, if it can be found."""
+    """Theme colour of the shell window that owns `widget`, if it can be found."""
     window = widget.window() if widget is not None else None
     getter = getattr(window, "get_theme_color", None)
     if callable(getter):
@@ -49,6 +49,7 @@ def parse_filters(filter_text):
 
 
 def matches_patterns(name, patterns):
+    """True when `name` matches any glob pattern, compared case-insensitively."""
     lowered = name.lower()
     return any(fnmatch.fnmatch(lowered, pattern.lower()) for pattern in patterns)
 
@@ -74,6 +75,7 @@ def list_directory(directory, patterns, show_hidden):
 
 
 def format_size(size):
+    """Format a byte count as a human-readable string, scaling up to GiB."""
     value = float(size)
     for unit in ("B", "KiB", "MiB", "GiB"):
         if value < 1024 or unit == "GiB":
@@ -82,6 +84,7 @@ def format_size(size):
 
 
 def drive_locations():
+    """First existing mount-point directory for removable drives, else the filesystem root."""
     user = os.environ.get("USER") or Path.home().name
     candidates = [Path("/run/media") / user, Path("/media") / user, Path("/mnt"), Path("/run/media")]
     return next((path for path in candidates if path.is_dir()), Path("/"))
@@ -90,11 +93,15 @@ def drive_locations():
 class ControllerFileDialog(QDialog):
     """File browser that can be driven entirely with a controller.
 
-    The launcher forwards controller actions to `handle_controller_action`:
+    The shell forwards controller actions to `handle_controller_action`:
     up/down move through the list, LB/RB page, A opens or chooses, B cancels.
     """
 
     def __init__(self, parent=None, caption="Select File", directory="", filter_text="", theme_color=None):
+        """Build the frameless themed picker card: parse the Qt filter string,
+        resolve the starting directory (falling back to home), lay out the
+        path label, file list, shortcut buttons, and controller hint, then
+        populate the list with an initial refresh."""
         super().__init__(parent)
         theme_color = theme_color or resolve_theme_color(parent)
         self.setWindowTitle(caption)
@@ -198,9 +205,14 @@ class ControllerFileDialog(QDialog):
 
     @property
     def patterns(self):
+        """Glob patterns of the currently selected filter."""
         return self.filters[self.filter_index][1]
 
     def refresh(self, keep_name=None):
+        """Repopulate the list for the current directory: a parent-folder row,
+        then directories and matching files with sizes. Selection lands on the
+        entry named `keep_name` when given (used when navigating up), else on
+        the first real entry."""
         self.path_label.setText(str(self.current_directory))
         self.filter_button.setText(f"Filter: {self.filters[self.filter_index][0].split('(')[0].strip() or 'All'}")
         self.list_widget.clear()
@@ -243,6 +255,8 @@ class ControllerFileDialog(QDialog):
             self.list_widget.setCurrentRow(target_row)
 
     def go_to(self, directory):
+        """Navigate to `directory` and refresh, reselecting the folder we came
+        from when moving up one level; shows a status message if it does not exist."""
         directory = Path(directory)
         if directory.is_dir():
             previous = self.current_directory
@@ -253,15 +267,19 @@ class ControllerFileDialog(QDialog):
         self.list_widget.setFocus()
 
     def toggle_hidden(self):
+        """Toggle visibility of dot-files, update the button label, and refresh the list."""
         self.show_hidden = not self.show_hidden
         self.hidden_button.setText(f"Hidden: {'On' if self.show_hidden else 'Off'}")
         self.refresh()
 
     def cycle_filter(self):
+        """Advance to the next file-type filter, wrapping around, and refresh the list."""
         self.filter_index = (self.filter_index + 1) % len(self.filters)
         self.refresh()
 
     def activate_item(self, item=None):
+        """Open the given (or currently selected) entry: enter directories and
+        the parent row, or accept the dialog with a chosen file."""
         item = item or self.list_widget.currentItem()
         if item is None:
             return
@@ -273,20 +291,26 @@ class ControllerFileDialog(QDialog):
             self.accept()
 
     def selected_filter(self):
+        """Label of the currently selected filter, as passed in the Qt filter string."""
         return self.filters[self.filter_index][0]
 
     def _move_row(self, delta):
+        """Move the list selection by `delta` rows, clamped to the list bounds."""
         count = self.list_widget.count()
         if count:
             row = min(max(self.list_widget.currentRow() + delta, 0), count - 1)
             self.list_widget.setCurrentRow(row)
 
     def _move_button_focus(self, delta):
+        """Move keyboard focus along the shortcut-button row by `delta`, wrapping around."""
         focused = QApplication.focusWidget()
         index = self.buttons.index(focused) if focused in self.buttons else -1
         self.buttons[(index + delta) % len(self.buttons)].setFocus()
 
     def handle_controller_action(self, action):
+        """Dispatch a controller action forwarded by the shell: up/down move
+        the list, LB/RB page, left/right traverse the button row, A activates,
+        B cancels. Always returns True to mark the action as consumed."""
         on_list = QApplication.focusWidget() is self.list_widget or QApplication.focusWidget() not in self.buttons
         if action == "back":
             self.reject()
@@ -310,6 +334,8 @@ class ControllerFileDialog(QDialog):
         return True
 
     def keyPressEvent(self, event):
+        """Keyboard support while the list has focus: Enter activates the
+        selection, Backspace navigates to the parent folder."""
         if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and self.list_widget.hasFocus():
             self.activate_item()
         elif event.key() == Qt.Key.Key_Backspace and self.list_widget.hasFocus():

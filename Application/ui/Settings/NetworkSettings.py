@@ -31,11 +31,12 @@ READONLY_STYLE = INPUT_STYLE.replace("rgba(40, 40, 40, 200)", "rgba(28, 28, 28, 
 class _SettingsTab(QWidget):
     """Shared look for the Network tabs: title, status line and a card."""
 
-    def __init__(self, launcher, title_text):
+    def __init__(self, shell, title_text):
+        """Build the shared tab scaffolding: title label, status line and a card."""
         super().__init__()
-        self.launcher = launcher
+        self.shell = shell
         self.setObjectName("soundDisplaySettings")
-        self.setStyleSheet(load_stylesheet(theme_color=launcher.get_theme_color()))
+        self.setStyleSheet(load_stylesheet(theme_color=shell.get_theme_color()))
 
         self.page_layout = QVBoxLayout(self)
         self.page_layout.setContentsMargins(10, 10, 10, 0)
@@ -59,6 +60,7 @@ class _SettingsTab(QWidget):
         self.page_layout.addStretch()
 
     def make_button(self, text, handler):
+        """Create a styled push button wired to the given click handler."""
         button = QPushButton(text)
         button.setObjectName("soundDisplayButton")
         button.clicked.connect(handler)
@@ -66,9 +68,12 @@ class _SettingsTab(QWidget):
 
 
 class ProxySettingsTab(_SettingsTab):
-    def __init__(self, launcher):
-        super().__init__(launcher, "Proxy")
-        config = launcher.config
+    def __init__(self, shell):
+        """Build the proxy tab with an enable checkbox, per-protocol endpoint
+        fields, a no-proxy list and a save button, seeded from the config.
+        """
+        super().__init__(shell, "Proxy")
+        config = shell.config
 
         self.enable_box = QCheckBox("Use a manual proxy")
         self.enable_box.setChecked(config.get("_proxy_mode", "Off") == "Manual")
@@ -94,7 +99,7 @@ class ProxySettingsTab(_SettingsTab):
         self.card_layout.addLayout(row)
 
         hint = QLabel(
-            "Applied to applications started from the launcher, and to the system proxy "
+            "Applied to applications started from the shell, and to the system proxy "
             "settings when gsettings is available."
         )
         hint.setObjectName("soundDisplayStatus")
@@ -103,12 +108,16 @@ class ProxySettingsTab(_SettingsTab):
         self._update_enabled()
 
     def _update_enabled(self):
+        """Enable/disable and restyle the proxy fields to match the checkbox."""
         enabled = self.enable_box.isChecked()
         for field in [*self.inputs.values(), self.no_proxy_input]:
             field.setEnabled(enabled)
             field.setStyleSheet(INPUT_STYLE if enabled else READONLY_STYLE)
 
     def save(self):
+        """Validate the proxy endpoints, persist them to the shell config and
+        apply them to the system proxy settings where possible.
+        """
         try:
             endpoints = {kind: validate_endpoint(self.inputs[kind].text()) for kind in PROXY_KINDS}
         except ValueError as error:
@@ -119,12 +128,12 @@ class ProxySettingsTab(_SettingsTab):
             QMessageBox.warning(self, "Proxy", "Enter at least one proxy address, or untick the proxy option.")
             return
 
-        config = self.launcher.config
+        config = self.shell.config
         config["_proxy_mode"] = "Manual" if manual else "Off"
         for kind, endpoint in endpoints.items():
             config[f"_proxy_{kind}"] = endpoint
         config["_proxy_no_proxy"] = self.no_proxy_input.text().strip()
-        self.launcher.save_config_file()
+        self.shell.save_config_file()
 
         applied = apply_system_proxy(config)
         log_info(f"Network Settings: Proxy mode set to {config['_proxy_mode']}")
@@ -135,8 +144,12 @@ class ProxySettingsTab(_SettingsTab):
 
 
 class NetworkDetailsTab(_SettingsTab, TaskRunnerMixin):
-    def __init__(self, launcher):
-        super().__init__(launcher, "Details")
+    def __init__(self, shell):
+        """Build the network details tab with DHCP/static mode checkboxes,
+        read-only status fields, editable IP settings and apply/refresh
+        buttons, then load the current adapter details.
+        """
+        super().__init__(shell, "Details")
         self.nmcli = shutil.which("nmcli")
         self.device = None
         self.uuid = None
@@ -195,6 +208,7 @@ class NetworkDetailsTab(_SettingsTab, TaskRunnerMixin):
         self.refresh()
 
     def _update_editable(self):
+        """Make the IP fields editable only in static mode, restyling to match."""
         static = self.static_box.isChecked()
         for field in (self.ip_input, self.subnet_input, self.gateway_input):
             field.setReadOnly(not static)
@@ -202,6 +216,7 @@ class NetworkDetailsTab(_SettingsTab, TaskRunnerMixin):
         self.mac_input.setStyleSheet(READONLY_STYLE)
 
     def refresh(self):
+        """Reload the active adapter's details in the background via nmcli."""
         if not self.nmcli:
             self.status.setText("Network details unavailable: NetworkManager (nmcli) was not found.")
             self.apply_button.setEnabled(False)
@@ -211,6 +226,10 @@ class NetworkDetailsTab(_SettingsTab, TaskRunnerMixin):
         self.run_async(self._read_details, self._show_details)
 
     def _read_details(self):
+        """Gather details for the best connected Wi-Fi/Ethernet device: nmcli
+        device info, the connection's IPv4 method, and either Wi-Fi signal
+        and link data (via nmcli/iw) or the wired link speed.
+        """
         listing = run_command([self.nmcli, "-t", "-f", "DEVICE,TYPE,STATE", "device"])
         candidates = []
         for line in listing.stdout.splitlines():
@@ -244,6 +263,10 @@ class NetworkDetailsTab(_SettingsTab, TaskRunnerMixin):
         return details
 
     def _show_details(self, result):
+        """Populate the form from the gathered details: status, connection,
+        address fields, Wi-Fi or wired technology/speed/signal rows, and the
+        DHCP/static mode, enabling Apply only when connected.
+        """
         if isinstance(result, Exception) or "error" in result:
             self.status.setText(str(result) if isinstance(result, Exception) else result["error"])
             return
@@ -286,6 +309,9 @@ class NetworkDetailsTab(_SettingsTab, TaskRunnerMixin):
         )
 
     def apply_changes(self):
+        """Validate the chosen IPv4 settings and, after confirming the restart,
+        apply them with nmcli and bring the connection back up.
+        """
         if not self.uuid:
             return
         method = "manual" if self.static_box.isChecked() else "auto"
@@ -308,12 +334,14 @@ class NetworkDetailsTab(_SettingsTab, TaskRunnerMixin):
         self.apply_button.setEnabled(False)
 
         def work():
+            """Run the nmcli modify command, then reactivate the connection."""
             result = run_command(modify)
             if result.returncode != 0:
                 return result
             return run_command([self.nmcli, "connection", "up", "uuid", self.uuid], timeout=45)
 
         def done(result):
+            """Report the outcome and refresh the details on success."""
             self.apply_button.setEnabled(True)
             if isinstance(result, Exception) or result.returncode != 0:
                 message = str(result) if isinstance(result, Exception) else command_error(result)
@@ -329,11 +357,12 @@ class NetworkDetailsTab(_SettingsTab, TaskRunnerMixin):
 class NetworkSettingsWidget(QTabWidget):
     """Network section: Wi-Fi, VPN and Proxy tabs; the Details tab is Advanced-only."""
 
-    def __init__(self, launcher, advanced=False):
+    def __init__(self, shell, advanced=False):
+        """Assemble the Wi-Fi, VPN and Proxy tabs, adding Details when advanced."""
         super().__init__()
-        self.setStyleSheet(tab_widget_stylesheet(launcher.get_theme_color()))
-        add_settings_tab(self, "Wi-Fi", "network_wifi", lambda: WifiSettingsWidget(launcher))
-        add_settings_tab(self, "VPN", "network_vpn", lambda: VpnSettingsWidget(launcher))
-        add_settings_tab(self, "Proxy", "network_proxy", lambda: ProxySettingsTab(launcher))
+        self.setStyleSheet(tab_widget_stylesheet(shell.get_theme_color()))
+        add_settings_tab(self, "Wi-Fi", "network_wifi", lambda: WifiSettingsWidget(shell))
+        add_settings_tab(self, "VPN", "network_vpn", lambda: VpnSettingsWidget(shell))
+        add_settings_tab(self, "Proxy", "network_proxy", lambda: ProxySettingsTab(shell))
         if advanced:
-            add_settings_tab(self, "Details", "network_details", lambda: NetworkDetailsTab(launcher))
+            add_settings_tab(self, "Details", "network_details", lambda: NetworkDetailsTab(shell))

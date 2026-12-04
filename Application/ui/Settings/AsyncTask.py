@@ -8,6 +8,7 @@ from Application.ui.Settings.DebugLogging import log_warning
 
 
 def run_command(command, timeout=10, input_text=None):
+    """Run a command and capture its output, returning a CompletedProcess with code 127 instead of raising on OS errors or timeouts."""
     try:
         return subprocess.run(
             command,
@@ -22,6 +23,7 @@ def run_command(command, timeout=10, input_text=None):
 
 
 def command_error(result):
+    """Best available error text from a completed command."""
     return (result.stderr or result.stdout or "unknown error").strip()
 
 
@@ -31,10 +33,12 @@ class AsyncTask(QThread):
     done = pyqtSignal(object)
 
     def __init__(self, function, parent=None):
+        """Store the callable to execute on the worker thread."""
         super().__init__(parent)
         self._function = function
 
     def run(self):
+        """Execute the callable and emit its result, or the exception instead of crashing the thread."""
         try:
             self.done.emit(self._function())
         except Exception as error:  # surfaced to the UI instead of crashing the thread
@@ -53,7 +57,7 @@ def cleanup_all_tasks(timeout_ms=5000):
         if task.isRunning():
             remaining_ms = max(0, int((deadline - time.monotonic()) * 1000))
             if not task.wait(remaining_ms):
-                log_warning("An asynchronous task is still running; launcher shutdown postponed.")
+                log_warning("An asynchronous task is still running; shell shutdown postponed.")
                 return False
     return True
 
@@ -62,14 +66,17 @@ class TaskRunnerMixin:
     """Runs a callable off the UI thread and delivers the result to a callback."""
 
     def run_async(self, function, callback):
+        """Start an AsyncTask for the callable and deliver its result to the callback."""
         task = AsyncTask(function)
         _ACTIVE_TASKS.add(task)
 
         def finish(result):
+            """Deliver the result unless the owning widget was already deleted."""
             if not sip.isdeleted(self):
                 callback(result)
 
         def release():
+            """Drop the module-level ownership and delete the finished thread."""
             _ACTIVE_TASKS.discard(task)
             task.deleteLater()
 

@@ -1,5 +1,5 @@
 """
-Display Profiles Manager for Titans Launcher.
+Display Profiles Manager for Titans Shell.
 
 Manages named display profiles with resolution, refresh rate, scaling, and DPI settings.
 Profiles are stored in ~/.local/share/titans/display_profiles.json

@@ -1,4 +1,4 @@
-"""Launcher build and pacman package integrity checks."""
+"""Shell build and pacman package integrity checks."""
 import hashlib
 import json
 import os
@@ -9,20 +9,26 @@ from pathlib import Path
 from Application.core.config import PROJECT_ROOT
 from Application.core.packages import valid_package_name
 
-MANIFEST_NAME = "launcher-files.sha256.json"
+MANIFEST_NAME = "shell-files.sha256.json"
 ROOT_BUILD_FILES = {
+    "shell.py",
     "launcher.py",
     "LinuxStartup.sh",
     "ArchModuleInstall.sh",
     "SetupAutostart.sh",
     "InstallerDialogs.sh",
-    "generate_launcher_manifest.py",
+    "generate_shell_manifest.py",
     "VERSION",
 }
 BUILD_ASSET_FOLDERS = {"Icons", "Sounds", "Styles"}
 
 
 def is_build_file_name(name):
+    """Return True when the relative path names a file that belongs to the shell build.
+
+    Accepts the known root build files, Python files under Application/, and
+    assets inside the tracked Assets folders, rejecting absolute or escaping paths.
+    """
     if not isinstance(name, str):
         return False
     path = Path(name)
@@ -40,10 +46,11 @@ def is_build_file_name(name):
 
 
 def build_files(root):
+    """Collect the sorted relative paths of every file that makes up the shell build."""
     files = [
-        root / "launcher.py", root / "LinuxStartup.sh", root / "ArchModuleInstall.sh",
+        root / "shell.py", root / "launcher.py", root / "LinuxStartup.sh", root / "ArchModuleInstall.sh",
         root / "SetupAutostart.sh", root / "InstallerDialogs.sh",
-        root / "generate_launcher_manifest.py",
+        root / "generate_shell_manifest.py",
     ]
     files.extend((root / "Application").rglob("*.py"))
     if (root / "VERSION").is_file():
@@ -54,10 +61,17 @@ def build_files(root):
 
 
 def make_manifest(root):
+    """Build a manifest mapping each shell build file to its SHA-256 digest."""
     return {name: hashlib.sha256((root / name).read_bytes()).hexdigest() for name in build_files(root)}
 
 
-def check_launcher(root=PROJECT_ROOT):
+def check_shell(root=PROJECT_ROOT):
+    """Verify the integrity of the Titans Shell installation against its manifest.
+
+    Validates the checksum manifest, compares it with the files on disk,
+    checks SHA-256 digests, and compiles Python sources to catch corruption.
+    Returns a list of error messages and the number of files examined.
+    """
     errors = []
     try:
         manifest = json.loads((root / MANIFEST_NAME).read_text(encoding="utf-8"))
@@ -101,9 +115,16 @@ def check_launcher(root=PROJECT_ROOT):
 
 
 def check_packages(pacman, privilege_command):
+    """Verify every installed pacman package with `pacman -Qkk`.
+
+    Lists installed packages, runs a privileged full verification, confirms
+    each package completed and the package set did not change mid-check.
+    Returns the package list, pacman's exit code, and the combined output.
+    """
     env = {**os.environ, "LC_ALL": "C"}
 
     def run(arguments):
+        """Run a command with C locale and capture its output without raising."""
         return subprocess.run(arguments, capture_output=True, text=True, errors="replace",
                               timeout=3600, check=False, env=env)
 

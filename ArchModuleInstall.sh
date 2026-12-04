@@ -6,15 +6,35 @@ cd "$SCRIPT_DIR"
 
 mode="${1:-}"
 if (( $# > 1 )); then
-    printf 'Usage: bash ArchModuleInstall.sh [--gui|--launcher|--autostart|--both]\n' >&2
+    printf 'Usage: bash ArchModuleInstall.sh [--gui|--shell|--autostart|--both]\n' >&2
     exit 1
 fi
 if [[ -z "$mode" ]]; then
     if [[ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]]; then
         mode=--gui
     else
-        mode=--launcher
+        mode=--shell
     fi
+fi
+if [[ "$mode" == --gui ]] && ! command -v zenity >/dev/null 2>&1; then
+    unset TITANS_SETUP_GUI
+    printf '%s\n' \
+        'Zenity is unavailable; choose a setup option in the terminal:' \
+        '1) Shell dependencies only' \
+        '2) Autostart and passwordless pacman only (Shell must be installed)' \
+        '3) Both: dependencies, then autostart and passwordless pacman' \
+        '4) Cancel'
+    if ! read -r -p 'Selection [1-4]: ' selection; then
+        printf 'No selection received. Run this installer in a terminal or use --shell, --autostart, or --both.\n' >&2
+        exit 1
+    fi
+    case "$selection" in
+        1) mode=--shell ;;
+        2) mode=--autostart ;;
+        3) mode=--both ;;
+        4) printf 'Setup cancelled.\n'; exit 0 ;;
+        *) printf 'Invalid setup selection: %s\n' "$selection" >&2; exit 1 ;;
+    esac
 fi
 case "$mode" in
     --gui)
@@ -24,11 +44,11 @@ case "$mode" in
             --text="Choose what to set up. Autostart setup also grants account-wide passwordless pacman access; a security confirmation is required." \
             --column="Select" --column="Mode" --column="Setup" --hide-column=2 --print-column=2 \
             --width=750 --height=320 \
-            TRUE launcher "Launcher dependencies only" \
-            FALSE autostart "Autostart and passwordless pacman only (launcher must be installed)" \
-            FALSE both "Both: launcher dependencies, then autostart and passwordless pacman")"; then
+            TRUE shell "Shell dependencies only" \
+            FALSE autostart "Autostart and passwordless pacman only (shell must be installed)" \
+            FALSE both "Both: shell dependencies, then autostart and passwordless pacman")"; then
             case "$selection" in
-                launcher|autostart|both)
+                shell|autostart|both)
                     titans_gui_run "Titans Arch setup" bash "$SCRIPT_DIR/ArchModuleInstall.sh" "--$selection"
                     exit $?
                     ;;
@@ -51,9 +71,10 @@ case "$mode" in
         bash "$SCRIPT_DIR/SetupAutostart.sh" --cli
         exit $?
         ;;
-    --launcher|--both) ;;
+    --launcher) mode=--shell ;;
+    --shell|--both) ;;
     *)
-        printf 'Usage: bash ArchModuleInstall.sh [--gui|--launcher|--autostart|--both]\n' >&2
+        printf 'Usage: bash ArchModuleInstall.sh [--gui|--shell|--autostart|--both]\n' >&2
         exit 1
         ;;
 esac
@@ -136,6 +157,7 @@ PYTHON_PACKAGES=(
     opencv-python
     pygame-ce
     psutil
+    pychromecast
     PyQt6
     qrcode
 )
@@ -144,7 +166,7 @@ printf 'Installing Python dependencies into the virtual environment...\n'
 "$VENV_DIR/bin/python" -m pip install "${PYTHON_PACKAGES[@]}"
 
 printf 'Checking installed Python modules...\n'
-if ! "$VENV_DIR/bin/python" -c 'import cv2, evdev, psutil, pygame, dbus_next, qrcode; from pygame._sdl2 import controller; from PyQt6 import QtCore, QtDBus, QtGui, QtWidgets'; then
+if ! "$VENV_DIR/bin/python" -c 'import cv2, evdev, psutil, pychromecast, pygame, dbus_next, qrcode; from pygame._sdl2 import controller; from PyQt6 import QtCore, QtDBus, QtGui, QtWidgets'; then
     printf 'Python module verification failed. Check the errors above and rerun the installer.\n' >&2
     exit 1
 fi
@@ -169,7 +191,7 @@ fi
 
 printf 'Virtual input and local keyboard access configured. Restart Titans; log out and back in if access is not yet available.\n'
 if [[ "$mode" == --both ]]; then
-    printf 'Launcher dependencies installed. Starting autostart and privilege setup...\n'
+    printf 'Shell dependencies installed. Starting autostart and privilege setup...\n'
     bash "$SCRIPT_DIR/SetupAutostart.sh" --cli
 fi
 printf 'Installation complete. Services are not enabled or started by this script.\n'

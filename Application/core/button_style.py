@@ -30,6 +30,7 @@ _state = {"shape": "Rounded Square", "style": dict(DEFAULT_BUTTON_STYLE), "accen
 
 
 def normalize_style(style):
+    """Merge a style dict with defaults and clamp each option to a valid value."""
     merged = dict(DEFAULT_BUTTON_STYLE)
     if isinstance(style, dict):
         merged.update({key: style[key] for key in DEFAULT_BUTTON_STYLE if key in style})
@@ -47,6 +48,7 @@ def normalize_style(style):
 
 
 def set_button_style(shape, style, accent=None):
+    """Store the shell-wide button shape, style, and optional accent colour."""
     if accent:
         _state["accent"] = accent
     _state["shape"] = shape if shape in SHAPES else "Rounded Square"
@@ -54,28 +56,34 @@ def set_button_style(shape, style, accent=None):
 
 
 def current():
+    """Return the active button shape and a copy of the active style."""
     return _state["shape"], dict(_state["style"])
 
 
 def tile_radius(shape):
-    """Radius for launcher tiles and the main bar buttons."""
+    """Radius for shell tiles and the main bar buttons."""
     return {"Circle": "50%", "Sharp": "0px", "Pill": "60px"}.get(shape, "28px")
 
 
 def bar_radius(shape):
-    """Use a radius that fits the short, text-bearing launcher buttons."""
+    """Use a radius that fits the short, text-bearing shell buttons."""
     return {"Circle": "22px", "Sharp": "0px", "Pill": "22px"}.get(shape, "12px")
 
 
 def _is_accent(color, accent):
+    """Check whether a CSS colour equals the accent colour, ignoring case."""
     return color.strip().lower() == accent.lower()
 
 
 def _neutral_dark(r, g, b):
+    """Identify dark grey backgrounds that are safe to restyle without
+    clobbering intentionally coloured fills."""
     return max(r, g, b) <= 90 and max(r, g, b) - min(r, g, b) <= 12
 
 
 def _accent_rgba(accent, alpha):
+    """Convert a #RRGGBB accent into an rgba() string with the given alpha,
+    falling back to the default crimson when malformed."""
     accent = accent.lstrip("#")
     if len(accent) != 6:
         return f"rgba(220, 20, 60, {alpha})"
@@ -83,7 +91,11 @@ def _accent_rgba(accent, alpha):
 
 
 def _rewrite_declarations(body, is_state, shape, style, accent, pill_radius):
+    """Rewrite the radius, border, and background declarations of one rule
+    body to match the chosen button style; accent colours are preserved.
+    State rules (hover/focus/...) only adjust borders and hover fills."""
     def radius(match):
+        """Replace the border-radius according to the chosen button shape."""
         value = match.group(1).strip()
         if shape == "Sharp":
             return "border-radius: 0px"
@@ -92,6 +104,8 @@ def _rewrite_declarations(body, is_state, shape, style, accent, pill_radius):
         return match.group(0)
 
     def border(match):
+        """Apply the configured border colour and width, thickening accent
+        borders in state rules instead of recolouring them."""
         width, color = int(match.group(1)), match.group(2).strip()
         if is_state:
             if _is_accent(color, accent):
@@ -108,6 +122,8 @@ def _rewrite_declarations(body, is_state, shape, style, accent, pill_radius):
         return f"border: {style['border_width']}px solid {chosen}"
 
     def background(match):
+        """Rewrite neutral dark backgrounds for the configured fill and hover
+        behaviour, leaving coloured backgrounds untouched."""
         r, g, b, a = (int(group) for group in match.groups())
         if not _neutral_dark(r, g, b):
             return match.group(0)
@@ -139,6 +155,7 @@ def transform_stylesheet(css, is_button, accent=None, shape=None, style=None, pi
         return _rewrite_declarations(css, False, shape, style, accent, pill_radius)
 
     def rule(match):
+        """Rewrite one CSS rule when it targets a button, honouring state selectors."""
         selector, body = match.group(1), match.group(2)
         if not (is_button or _BUTTON_SELECTOR.search(selector)):
             return match.group(0)

@@ -9,6 +9,7 @@ WEBSITE_DISPLAY_MODES = {
 
 
 def website_arguments(mode, url):
+    """Build the Firefox command-line arguments for a website shortcut's display mode."""
     if not isinstance(mode, str) or mode not in WEBSITE_DISPLAY_MODES:
         raise ValueError(f"Unknown website display mode: {mode!r}")
     flags = {

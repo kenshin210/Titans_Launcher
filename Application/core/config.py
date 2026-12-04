@@ -8,7 +8,7 @@ from Application.ui.Settings.DebugLogging import log_error, log_info
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 ASSETS_DIR = PROJECT_ROOT / "Assets"
-CONFIG_PATH = Path.home() / ".config" / "Titans-launcher" / "profiles.json"
+CONFIG_PATH = Path.home() / ".config" / "Titans-shell" / "profiles.json"
 DEFAULT_VIDEO_PATH = ASSETS_DIR / "Videos" / "background.mp4"
 CONTROLLER_INPUTS_DIR = ASSETS_DIR / "Inputs"
 DEFAULT_APP_ICONS = {
@@ -56,9 +56,9 @@ DEFAULT_CONFIG = {
     "_keyboard_key_color": "#30343c",
     "_keyboard_special_key_color": "#464c56",
     "_keyboard_key_text_color": "#ffffff",
-    "_launcher_update_branch": "Stable",
-    "_launcher_custom_repository": "",
-    "_launcher_custom_branch": "main",
+    "_shell_update_branch": "Stable",
+    "_shell_custom_repository": "",
+    "_shell_custom_branch": "main",
     "_active_home_profile": "Default",
     "_home_profiles": {"Default": {"order": [], "hidden": []}},
     "_enable_glitch": False,
@@ -141,14 +141,31 @@ DEFAULT_CONFIG = {
 
 
 def load_config():
-    if not CONFIG_PATH.exists():
+    """Load the shell configuration from disk, creating defaults when absent.
+
+    Migrates legacy key names, backfills newly added settings with defaults,
+    and normalizes per-application entries before returning the config dict.
+    """
+    legacy_path = CONFIG_PATH.parent.parent / "Titans-launcher" / CONFIG_PATH.name
+    source_path = CONFIG_PATH if CONFIG_PATH.exists() else legacy_path
+    if not source_path.exists():
         CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
         save_config(DEFAULT_CONFIG)
         log_info(f"Initialized default configuration at {CONFIG_PATH}")
         return DEFAULT_CONFIG
     try:
-        with CONFIG_PATH.open("r", encoding="utf-8") as config_file:
+        with source_path.open("r", encoding="utf-8") as config_file:
             data = json.load(config_file)
+        # Carry settings saved under the pre-rename (Launcher) key names forward.
+        legacy_key_map = {
+            "_launcher_update_branch": "_shell_update_branch",
+            "_launcher_custom_repository": "_shell_custom_repository",
+            "_launcher_custom_branch": "_shell_custom_branch",
+        }
+        for legacy_key, new_key in legacy_key_map.items():
+            if legacy_key in data:
+                value = data.pop(legacy_key)
+                data.setdefault(new_key, value)
         migration_defaults = {
             "_advanced_mode": False,
             "_background_path": str(DEFAULT_VIDEO_PATH),
@@ -175,9 +192,9 @@ def load_config():
             "_keyboard_key_color": "#30343c",
             "_keyboard_special_key_color": "#464c56",
             "_keyboard_key_text_color": "#ffffff",
-            "_launcher_update_branch": "Stable",
-            "_launcher_custom_repository": "",
-            "_launcher_custom_branch": "main",
+            "_shell_update_branch": "Stable",
+            "_shell_custom_repository": "",
+            "_shell_custom_branch": "main",
             "_active_home_profile": "Default",
             "_home_profiles": {"Default": {"order": [], "hidden": []}},
             "_enable_glitch": False,
@@ -222,14 +239,19 @@ def load_config():
                 value.setdefault("arguments", "")
                 if key in DEFAULT_APP_ICONS and not value.get("icon_path"):
                     value["icon_path"] = DEFAULT_APP_ICONS[key]
-        log_info(f"Loaded configuration successfully from {CONFIG_PATH}")
+        log_info(f"Loaded configuration successfully from {source_path}")
         return data
     except Exception as error:
-        log_error(f"Error parsing configuration file {CONFIG_PATH}: {error}", details=str(error))
+        log_error(f"Error parsing configuration file {source_path}: {error}", details=str(error))
         return DEFAULT_CONFIG
 
 
 def save_config(data):
+    """Atomically persist the shell configuration as JSON.
+
+    Writes to a temporary file in the same directory, fsyncs it, then
+    replaces the real config so a crash cannot leave a partial file.
+    """
     temporary_path = None
     try:
         CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)

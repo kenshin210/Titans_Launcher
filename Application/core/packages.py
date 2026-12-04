@@ -20,7 +20,7 @@ FEATURED_PACKAGES = (
 )
 
 # Packages (and everything they depend on) that keep the OS, boot, network, display
-# and this launcher working. They are never offered for removal.
+# and this shell working. They are never offered for removal.
 PROTECTED_ROOTS = (
     "base", "pacman", "pacman-contrib", "systemd", "glibc", "bash", "coreutils", "util-linux",
     "filesystem", "sudo", "polkit", "python", "python-pip", "networkmanager",
@@ -42,10 +42,16 @@ PROTECTED_NAME_PATTERNS = tuple(re.compile(pattern) for pattern in (
 
 
 def valid_package_name(name):
+    """Return True when the text is a safely formatted pacman package name."""
     return bool(NAME_PATTERN.match(name or ""))
 
 
 def run_pacman(arguments, timeout=30):
+    """Run pacman with a fixed C locale and PATH, never raising on failure.
+
+    Returns a CompletedProcess; execution errors become a synthetic result
+    with exit code 127 so callers only need to inspect the return code.
+    """
     command = [shutil.which("pacman") or "pacman", *arguments]
     try:
         return subprocess.run(
@@ -57,6 +63,7 @@ def run_pacman(arguments, timeout=30):
 
 
 def passwordless_pacman_available(require_check=False):
+    """Check whether sudo can run pacman (and optionally `pacman -Qkk`) without a password."""
     sudo = shutil.which("sudo")
     if not sudo or not shutil.which("pacman"):
         return False
@@ -136,6 +143,7 @@ def search_regex_terms(query):
 
 
 def search_packages(query, limit=48):
+    """Search the pacman repositories for the escaped query terms, capped at limit results."""
     terms = search_regex_terms(query)
     if not terms:
         return []
@@ -146,6 +154,11 @@ def search_packages(query, limit=48):
 
 
 def featured_packages():
+    """Return details for the curated featured packages that exist in the repositories.
+
+    Filters the FEATURED_PACKAGES list against `pacman -Sl` output, then
+    fetches repo, version and description for each via `pacman -Si`.
+    """
     listing = run_pacman(["-Sl"], timeout=30)
     if listing.returncode != 0:
         raise RuntimeError((listing.stderr or "could not read repository packages").strip())
@@ -173,6 +186,7 @@ def featured_packages():
 
 
 def installed_names():
+    """Return the set of installed package names from `pacman -Qq`."""
     result = run_pacman(["-Qq"], timeout=15)
     if result.returncode != 0:
         raise RuntimeError((result.stderr or "could not read installed package names").strip())
@@ -180,6 +194,7 @@ def installed_names():
 
 
 def _dependency_name(entry):
+    """Strip version constraints from a dependency entry, leaving the bare package name."""
     return re.split(r"[<>=:]", entry, maxsplit=1)[0]
 
 
@@ -273,6 +288,7 @@ def plan_removal(name):
 
 
 def install_command(name):
+    """Build the elevated pacman install command for a package, or None when unsafe."""
     prefix = elevation_prefix()
     if prefix is None or not valid_package_name(name):
         return None
@@ -280,6 +296,7 @@ def install_command(name):
 
 
 def remove_command(planned):
+    """Build the elevated pacman removal command for the exact planned package set."""
     prefix = elevation_prefix()
     if prefix is None or not planned or not all(valid_package_name(name) for name in planned):
         return None

@@ -27,11 +27,15 @@ from Application.styles import load_stylesheet
 class NavigationSoundCard(QFrame):
     """General-settings card for the sound played when moving between tiles."""
 
-    def __init__(self, launcher):
+    def __init__(self, shell):
+        """Build the navigation sound card with enable, sound choice, custom
+        file, volume and preview controls, loading values from the config
+        and saving changes on a short debounce timer.
+        """
         super().__init__()
-        self.launcher = launcher
+        self.shell = shell
         self.setObjectName("soundDisplayCard")
-        theme_color = launcher.get_theme_color() if hasattr(launcher, "get_theme_color") else "#DC143C"
+        theme_color = shell.get_theme_color() if hasattr(shell, "get_theme_color") else "#DC143C"
         self.setStyleSheet(load_stylesheet(theme_color=theme_color))
 
         self.save_timer = QTimer(self)
@@ -103,9 +107,11 @@ class NavigationSoundCard(QFrame):
 
     @property
     def config(self):
-        return self.launcher.config
+        """Return the Titans Shell configuration dictionary."""
+        return self.shell.config
 
     def _load_from_config(self):
+        """Populate the controls from the config without emitting change signals."""
         widgets = (self.enabled_checkbox, self.sound_combo, self.volume_slider)
         for widget in widgets:
             widget.blockSignals(True)
@@ -120,6 +126,7 @@ class NavigationSoundCard(QFrame):
         self._refresh_controls()
 
     def _refresh_controls(self):
+        """Enable/disable the controls to match the enabled and custom-sound state."""
         custom = self.sound_combo.currentText() == CUSTOM_CHOICE
         enabled = self.enabled_checkbox.isChecked()
         self.sound_combo.setEnabled(enabled)
@@ -130,6 +137,7 @@ class NavigationSoundCard(QFrame):
         self.volume_label.setText(f"{self.volume_slider.value()}%")
 
     def _on_changed(self, *_args):
+        """Store the current control values in the config and schedule a save."""
         self.config["_nav_sound_enabled"] = self.enabled_checkbox.isChecked()
         self.config["_nav_sound_choice"] = self.sound_combo.currentText()
         self.config["_nav_sound_volume"] = self.volume_slider.value()
@@ -137,9 +145,11 @@ class NavigationSoundCard(QFrame):
         self.save_timer.start()
 
     def _save(self):
-        self.launcher.save_config_file()
+        """Persist the shell config to disk."""
+        self.shell.save_config_file()
 
     def _browse(self):
+        """Pick a custom sound file, store it, clear any cached copy and preview it."""
         start_dir = Path(self.custom_path_input.text()).parent
         file_path, _ = ControllerFileDialog.get_open_file_name(
             self,
@@ -151,12 +161,13 @@ class NavigationSoundCard(QFrame):
             return
         self.custom_path_input.setText(file_path)
         self.config["_nav_sound_custom_path"] = file_path
-        self.launcher.nav_sound.forget(file_path)
+        self.shell.nav_sound.forget(file_path)
         self.save_timer.start()
         self._preview()
 
     def _preview(self):
-        player = getattr(self.launcher, "nav_sound", None)
+        """Play the navigation sound once, reporting playback problems in the status."""
+        player = getattr(self.shell, "nav_sound", None)
         if player is None:
             self.status.setText("Sound playback is not available.")
             return

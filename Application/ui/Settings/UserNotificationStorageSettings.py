@@ -29,9 +29,10 @@ from Application.ui.Settings.module_recovery import add_settings_tab
 class UserSessionsSettingsWidget(QWidget):
     """Display local accounts and allow safe switching through system services."""
 
-    def __init__(self, launcher):
+    def __init__(self, shell):
+        """Build the accounts/sessions lists and action buttons, then load current data."""
         super().__init__()
-        self.launcher = launcher
+        self.shell = shell
         self.user_manager = UserManager()
 
         layout = QVBoxLayout(self)
@@ -72,6 +73,12 @@ class UserSessionsSettingsWidget(QWidget):
         self.refresh()
 
     def create_user(self):
+        """Prompt for new account details and create the user asynchronously.
+
+        Collects username, display name and a confirmed password in a dialog,
+        clears password fields immediately, and runs the privileged account
+        creation off the UI thread with a completion callback.
+        """
         dialog = QDialog(self)
         dialog.setWindowTitle("Create Standard User")
         layout = QVBoxLayout(dialog)
@@ -109,20 +116,22 @@ class UserSessionsSettingsWidget(QWidget):
         self.status_label.setText("Waiting for administrator authorization...")
 
         def finished(result):
+            """Re-enable the button, report the outcome, and refresh if the widget survives."""
             if not sip.isdeleted(self):
                 self.create_button.setEnabled(True)
             if isinstance(result, Exception):
-                QMessageBox.warning(self.launcher, "Create User Failed", str(result))
+                QMessageBox.warning(self.shell, "Create User Failed", str(result))
             else:
-                QMessageBox.information(self.launcher, "Create User", "Standard user created.")
+                QMessageBox.information(self.shell, "Create User", "Standard user created.")
             if not sip.isdeleted(self):
                 self.refresh()
 
-        self.launcher.run_async(
+        self.shell.run_async(
             lambda: self.user_manager.create_account(account_name, display_name, secret), finished,
         )
 
     def refresh(self):
+        """Reload the local account and login session lists, updating the status text."""
         self.accounts_list.clear()
         self.sessions_list.clear()
         try:
@@ -154,6 +163,7 @@ class UserSessionsSettingsWidget(QWidget):
         self.activate_button.setEnabled(bool(sessions))
 
     def activate_selected_session(self):
+        """Switch to the login session selected in the list, reporting any failure."""
         item = self.sessions_list.currentItem()
         if item is None:
             self.status_label.setText("Select an available session first.")
@@ -167,6 +177,7 @@ class UserSessionsSettingsWidget(QWidget):
         self.status_label.setText("Session switch requested.")
 
     def switch_to_login_screen(self):
+        """Confirm with the user, then ask the display manager to show its greeter."""
         answer = QMessageBox.question(
             self,
             "Switch User",
@@ -200,9 +211,10 @@ class NotificationSettingsWidget(QWidget):
         NotificationCategory.APP_NOTIFICATION.value: "Application notifications",
     }
 
-    def __init__(self, launcher):
+    def __init__(self, shell):
+        """Create a toggle button per notification category reflecting saved preferences."""
         super().__init__()
-        self.launcher = launcher
+        self.shell = shell
         self.notification_manager = NotificationManager()
         self.buttons = {}
 
@@ -222,9 +234,11 @@ class NotificationSettingsWidget(QWidget):
 
     @staticmethod
     def _button_text(label, enabled):
+        """Format a category toggle's caption with its On/Off state."""
         return f"{label}: {'On' if enabled else 'Off'}"
 
     def set_category(self, category, label, enabled):
+        """Persist a category's enabled state, reverting the button if saving fails."""
         button = self.buttons[category]
         try:
             self.notification_manager.set_category_enabled(category, enabled)
@@ -239,7 +253,8 @@ class NotificationSettingsWidget(QWidget):
 class StorageOverviewWidget(QWidget):
     """Display disks and offer UDisks-authorized mount/eject operations."""
 
-    def __init__(self, launcher):
+    def __init__(self, shell):
+        """Lay out the storage list with mount/eject/refresh controls and load devices."""
         super().__init__()
         self.storage_manager = StorageManager()
         layout = QVBoxLayout(self)
@@ -266,6 +281,7 @@ class StorageOverviewWidget(QWidget):
 
     @staticmethod
     def _format_size(value):
+        """Render a byte count using binary units from B up to TiB."""
         size = float(value)
         for unit in ("B", "KiB", "MiB", "GiB", "TiB"):
             if size < 1024 or unit == "TiB":
@@ -273,6 +289,11 @@ class StorageOverviewWidget(QWidget):
             size /= 1024
 
     def refresh(self):
+        """Repopulate the list with current disks and volumes.
+
+        Stores each entry's kind, device path and capability flags as item
+        data so the mount/eject controls can act on the selection.
+        """
         self.items.clear()
         disk_ok, disks = self.storage_manager.list_disks()
         volume_ok, volumes = self.storage_manager.list_volumes()
@@ -314,10 +335,12 @@ class StorageOverviewWidget(QWidget):
         self._selection_changed()
 
     def _selected_data(self):
+        """Return the data dict attached to the selected storage item, or None."""
         item = self.items.currentItem()
         return item.data(Qt.ItemDataRole.UserRole) if item else None
 
     def _selection_changed(self):
+        """Update the mount/eject buttons to match what the selected item supports."""
         data = self._selected_data()
         is_volume = bool(data and data.get("kind") == "volume")
         mounted = bool(is_volume and data.get("mounted"))
@@ -328,6 +351,7 @@ class StorageOverviewWidget(QWidget):
         self.eject_button.setEnabled(bool(data and data.get("removable")))
 
     def mount_or_unmount_selected(self):
+        """Mount the selected volume, or unmount it after confirmation when mounted."""
         data = self._selected_data()
         if not data or data.get("kind") != "volume":
             return
@@ -351,6 +375,7 @@ class StorageOverviewWidget(QWidget):
         self.refresh()
 
     def eject_selected(self):
+        """Safely power off the selected removable device after user confirmation."""
         data = self._selected_data()
         if not data or not data.get("removable"):
             return
@@ -375,11 +400,12 @@ class StorageOverviewWidget(QWidget):
 class UserSessionsTabs(QTabWidget):
     """Keep user and session settings reachable through controller tabs."""
 
-    def __init__(self, launcher):
+    def __init__(self, shell):
+        """Apply the shell theme and register the Users & Sessions settings tab."""
         super().__init__()
-        theme_color = launcher.get_theme_color() if hasattr(launcher, "get_theme_color") else "#DC143C"
+        theme_color = shell.get_theme_color() if hasattr(shell, "get_theme_color") else "#DC143C"
         self.setStyleSheet(tab_widget_stylesheet(theme_color))
         add_settings_tab(
             self, "Users & Sessions", "users_sessions",
-            lambda: UserSessionsSettingsWidget(launcher),
+            lambda: UserSessionsSettingsWidget(shell),
         )

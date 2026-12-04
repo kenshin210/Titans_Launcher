@@ -28,6 +28,7 @@ STATUS_SEVERITY = {"Running": 0, "Waiting on I/O": 1, "Suspended": 2, "Zombie": 
 
 
 def format_bytes(value):
+    """Format a byte count with a binary unit (B through TiB) for display."""
     amount = float(value)
     for unit in ("B", "KiB", "MiB", "GiB", "TiB"):
         if amount < 1024 or unit == "TiB":
@@ -37,10 +38,12 @@ def format_bytes(value):
 
 
 def format_rate(value):
+    """Format a bytes-per-second rate for display."""
     return f"{format_bytes(value)}/s"
 
 
 def _read_text(path):
+    """Read a /proc file as text, returning an empty string on error."""
     try:
         return Path(path).read_text(encoding="utf-8", errors="replace")
     except OSError:
@@ -48,6 +51,7 @@ def _read_text(path):
 
 
 def _swap_bytes(pid):
+    """Read a process's swap usage in bytes from /proc/<pid>/status."""
     match = re.search(r"^VmSwap:\s*(\d+)\s*kB", _read_text(f"/proc/{pid}/status"), re.MULTILINE)
     return int(match.group(1)) * 1024 if match else 0
 
@@ -123,6 +127,7 @@ class ProcessSampler:
     """
 
     def __init__(self):
+        """Remember the shell's user and PID and start with no previous sample."""
         self._uid = os.getuid()
         self._own_pid = os.getpid()
         self._previous_time = None
@@ -130,11 +135,18 @@ class ProcessSampler:
         self._previous_gpu = {}
 
     def reset(self):
+        """Discard previous-sample state so the next sample reports zero rates."""
         self._previous_time = None
         self._previous_io.clear()
         self._previous_gpu.clear()
 
     def sample(self, all_users=False):
+        """Take one snapshot of processes grouped by application name.
+
+        Sums CPU, RAM, swap, GPU busy percent and VRAM per group, computing
+        disk and GPU rates against the previous sample. By default only the
+        shell user's processes are included.
+        """
         now = time.monotonic()
         elapsed = (now - self._previous_time) if self._previous_time else None
         nvidia = _nvidia_usage()
@@ -201,6 +213,7 @@ class ProcessSampler:
 
     @staticmethod
     def system_totals():
+        """System-wide CPU, RAM, swap, and root-disk usage figures."""
         memory = psutil.virtual_memory()
         swap = psutil.swap_memory()
         try:
@@ -217,7 +230,7 @@ class ProcessSampler:
 
 
 def protected_pids():
-    """The launcher itself and everything above it must never be killed from the UI."""
+    """The shell itself and everything above it must never be killed from the UI."""
     protected = {os.getpid()}
     try:
         protected.update(parent.pid for parent in psutil.Process().parents())
@@ -245,7 +258,7 @@ def kill_application(pids, force=False):
             errors.append(f"{pid}: {error}")
     unique = {proc.pid: proc for proc in targets if proc.pid not in protected}
     if skipped_protected and not unique:
-        return ["This process is part of the launcher and cannot be closed from here."]
+        return ["This process is part of the shell and cannot be closed from here."]
     for proc in unique.values():
         try:
             proc.kill() if force else proc.terminate()

@@ -1,5 +1,5 @@
 """
-Display Settings Manager for Titans Launcher - Phase 2 System Integration.
+Display Settings Manager for Titans Shell - Phase 2 System Integration.
 
 Manages display configuration including resolution, refresh rate, color depth,
 and multi-monitor support. Integrates with KWin and D-Bus.
@@ -48,6 +48,7 @@ class DisplayMode:
     color_depth: int = 24
     
     def __str__(self) -> str:
+        """Return the mode as a human-readable "WxH@RHz" string."""
         return f"{self.width}x{self.height}@{self.refresh_rate}Hz"
 
 
@@ -65,6 +66,7 @@ class DisplayInfo:
     modes: List[DisplayMode] = None
     
     def __post_init__(self):
+        """Default the supported mode list to empty when none is supplied."""
         if self.modes is None:
             self.modes = []
 

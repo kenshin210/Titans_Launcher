@@ -1,5 +1,5 @@
 """
-Session Manager for Titans Launcher - KDE Independence Phase 0.
+Session Manager for Titans Shell - KDE Independence Phase 0.
 
 Handles the creation and lifecycle management of Titans as an independent
 Wayland session. Manages startup, shutdown, and integration with systemd
@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
 
 
 class SessionManager:
-    """Manages Titans Launcher as an independent Wayland session."""
+    """Manages Titans Shell as an independent Wayland session."""
 
     def __init__(self):
         """Initialize the SessionManager."""
@@ -109,12 +109,15 @@ class SessionManager:
             Tuple[bool, str]: (success, message)
         """
         units = {
-            "titans-launcher.service": self._get_launcher_unit(),
+            "titans-shell.service": self._get_shell_unit(),
             "titans-monitor.service": self._get_monitor_unit(),
             "titans-session.target": self._get_session_target(),
         }
         
         try:
+            # Drop the pre-rename unit so upgraded installs do not run two copies.
+            legacy_unit = self.systemd_user_dir / "titans-launcher.service"
+            legacy_unit.unlink(missing_ok=True)
             for unit_name, unit_content in units.items():
                 unit_path = self.systemd_user_dir / unit_name
                 unit_path.write_text(unit_content)
@@ -132,8 +135,8 @@ class SessionManager:
             logger.error(f"Failed to create systemd units: {e}")
             return False, str(e)
 
-    def _get_launcher_unit(self) -> str:
-        """Get the content of titans-launcher.service.
+    def _get_shell_unit(self) -> str:
+        """Get the content of titans-shell.service.
         
         Returns:
             str: systemd unit file content
@@ -141,13 +144,13 @@ class SessionManager:
         executable = self._unit_argument(sys.executable)
         project_root = self._unit_path(str(self.project_root))
         return f"""[Unit]
-Description=Titans Launcher Application
+Description=Titans Shell Application
 After=graphical-session-pre.target graphical-session.target
 PartOf=titans-session.target graphical-session.target
 
 [Service]
 Type=simple
-ExecStart={executable} -m Application.launcher
+ExecStart={executable} -m Application.shell
 WorkingDirectory={project_root}
 Restart=on-failure
 RestartSec=5
@@ -192,7 +195,7 @@ Environment=PYTHONUNBUFFERED=1
 Description=Titans Session
 RefuseManualStart=no
 StopWhenUnneeded=no
-Wants=titans-launcher.service titans-monitor.service
+Wants=titans-shell.service titans-monitor.service
 After=graphical-session.target
 """
 
@@ -243,14 +246,14 @@ After=graphical-session.target
             return False, "Generating a Titans session requires dbus-run-session and kwin_wayland"
 
         try:
-            launcher_script = self.session_dir / "session-launcher.sh"
-            launcher_script.write_text(
+            shell_script = self.session_dir / "session-shell.sh"
+            shell_script.write_text(
                 "#!/bin/sh\n"
                 f"cd -- {shlex.quote(str(self.project_root))} || exit 1\n"
-                f"exec {shlex.quote(sys.executable)} -m Application.launcher\n",
+                f"exec {shlex.quote(sys.executable)} -m Application.shell\n",
                 encoding="utf-8",
             )
-            launcher_script.chmod(0o700)
+            shell_script.chmod(0o700)
 
             session_directory = self.session_dir / "wayland-sessions"
             session_directory.mkdir(parents=True, exist_ok=True)
@@ -260,10 +263,10 @@ After=graphical-session.target
                 "--",
                 kwin_wayland,
                 "--xwayland",
-                f"--exit-with-session={launcher_script}",
+                f"--exit-with-session={shell_script}",
             )
             content = f"""[Desktop Entry]
-Name=Titans Launcher
+Name=Titans Shell
 Comment=Start Titans in a KWin Wayland session
 Exec={self._desktop_exec(command)}
 Type=Application

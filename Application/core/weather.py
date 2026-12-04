@@ -4,11 +4,17 @@ from urllib.request import urlopen
 
 
 def _get_json(url):
+    """Fetch a URL and decode its JSON response with a 10 second timeout."""
     with urlopen(url, timeout=10) as response:
         return json.load(response)
 
 
 def fetch_current_weather(city, country, temperature_unit="Celsius"):
+    """Look up current conditions for a city via the Open-Meteo APIs.
+
+    Geocodes the city within the given country, fetches current weather in
+    the chosen unit, and maps the weather code to an icon and description.
+    """
     city = city.strip()
     country = country.strip()
     if not city or not country:

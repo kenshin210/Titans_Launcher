@@ -1,5 +1,5 @@
 """
-Notification History Manager for Titans Launcher.
+Notification History Manager for Titans Shell.
 
 Stores and manages notification history in SQLite database with persistent storage
 at ~/.local/share/titans/notifications.db
@@ -56,6 +56,7 @@ class NotificationHistoryManager:
 
     @contextmanager
     def _connection(self):
+        """Yield a SQLite connection wrapped in a transaction, closing it afterwards."""
         connection = sqlite3.connect(self.db_path)
         try:
             with connection:

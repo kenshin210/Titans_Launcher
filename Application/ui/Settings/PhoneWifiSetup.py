@@ -17,6 +17,7 @@ class _SetupSignals(QObject):
 
 
 def _qr_pixmap(value):
+    """Render the given string as a QR code and return it as a QPixmap."""
     qr = qrcode.QRCode(border=4, box_size=1)
     qr.add_data(value)
     qr.make(fit=True)
@@ -36,13 +37,19 @@ def _qr_pixmap(value):
 
 
 class PhoneWifiDialog(QDialog):
-    def __init__(self, launcher, devices, nmcli, on_finished, parent=None):
+    def __init__(self, shell, devices, nmcli, on_finished, parent=None):
+        """Build the phone-assisted Wi-Fi setup dialog.
+
+        Lists the available Wi-Fi adapters, prepares the QR code labels, and
+        wires the cross-thread ready signal so hotspot details can be shown
+        once the background setup task has started.
+        """
         super().__init__(parent)
-        self.launcher = launcher
+        self.shell = shell
         self.nmcli = nmcli
         self.on_finished = on_finished
         self.cancel = threading.Event()
-        self.signals = _SetupSignals(launcher)
+        self.signals = _SetupSignals(shell)
         self.signals.ready.connect(self._ready)
         self.setWindowTitle("Phone Wi-Fi Setup")
         self.setWindowModality(Qt.WindowModality.WindowModal)
@@ -75,6 +82,12 @@ class PhoneWifiDialog(QDialog):
         self.destroyed.connect(lambda: self.cancel.set())
 
     def start_setup(self):
+        """Confirm with the user and launch the temporary hotspot setup.
+
+        Guards against concurrent setups, disables the controls, and runs
+        PhoneWifiSetup on the shell's async worker; the nested callback
+        closes the dialog and reports success or failure.
+        """
         interface = self.devices.currentText()
         if not interface:
             self.status.setText("No Wi-Fi adapter is available.")
@@ -89,32 +102,34 @@ class PhoneWifiDialog(QDialog):
         )
         if answer != QMessageBox.StandardButton.Yes:
             return
-        if getattr(self.launcher, "_phone_wifi_in_progress", False):
+        if getattr(self.shell, "_phone_wifi_in_progress", False):
             self.status.setText("Another phone setup is still running or stopping.")
             return
-        self.launcher._phone_wifi_in_progress = True
+        self.shell._phone_wifi_in_progress = True
         self.start_button.setEnabled(False)
         self.devices.setEnabled(False)
         self.status.setText("Starting hotspot; administrator authorization may be required...")
         setup = PhoneWifiSetup(interface, self.nmcli, self.cancel, self.signals.ready.emit)
         dialog = self
-        launcher = self.launcher
+        shell = self.shell
         on_finished = self.on_finished
 
         def finished(result):
-            launcher._phone_wifi_in_progress = False
+            """Handle setup completion: close the dialog and report the outcome."""
+            shell._phone_wifi_in_progress = False
             if not sip.isdeleted(dialog):
                 dialog.close()
             if isinstance(result, Exception):
-                QMessageBox.warning(launcher, "Phone Wi-Fi Setup Failed", str(result))
+                QMessageBox.warning(shell, "Phone Wi-Fi Setup Failed", str(result))
             elif result:
-                QMessageBox.information(launcher, "Phone Wi-Fi Setup", "Connected to the supplied Wi-Fi.")
+                QMessageBox.information(shell, "Phone Wi-Fi Setup", "Connected to the supplied Wi-Fi.")
             if not sip.isdeleted(on_finished.__self__):
                 on_finished()
 
-        self.launcher.run_async(lambda: asyncio.run(setup.run()), finished)
+        self.shell.run_async(lambda: asyncio.run(setup.run()), finished)
 
     def _ready(self, ssid, password, url):
+        """Show hotspot join instructions and the two QR codes once ready."""
         self.status.setText(
             f"1. Scan the first code to join {ssid} (password: {password}).\n"
             f"2. Scan the second code or open {url}\n"
@@ -124,9 +139,11 @@ class PhoneWifiDialog(QDialog):
         self.page_code.setPixmap(_qr_pixmap(url))
 
     def closeEvent(self, event):
+        """Cancel the in-flight setup when the dialog is closed."""
         self.cancel.set()
         super().closeEvent(event)
 
     def hideEvent(self, event):
+        """Cancel the in-flight setup when the dialog is hidden."""
         self.cancel.set()
         super().hideEvent(event)

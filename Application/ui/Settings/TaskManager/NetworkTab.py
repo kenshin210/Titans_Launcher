@@ -20,6 +20,8 @@ REFRESH_INTERVAL_MS = 2000
 
 
 def _make_table(headers, stretch_first=True):
+    """Create a read-only, single-row-selection QTableWidget styled for the
+    task manager, stretching the first column by default."""
     table = QTableWidget(0, len(headers))
     table.setObjectName("taskTable")
     table.setHorizontalHeaderLabels(headers)
@@ -36,6 +38,8 @@ def _make_table(headers, stretch_first=True):
 
 
 def _fill(table, rows):
+    """Replace table contents with the given rows of cell text, right-aligning
+    all but the first column and reusing existing items where possible."""
     table.setUpdatesEnabled(False)
     table.setRowCount(len(rows))
     for row, cells in enumerate(rows):
@@ -58,9 +62,11 @@ class NetworkTab(QWidget, TaskRunnerMixin):
         "UDP traffic (e.g. QUIC video) can't be measured per application, so only its socket count is shown."
     )
 
-    def __init__(self, launcher=None):
+    def __init__(self, shell=None):
+        """Build the Network tab with per-interface and per-application tables
+        and a refresh timer that samples only while the tab is visible."""
         super().__init__()
-        theme_color = launcher.get_theme_color() if launcher and hasattr(launcher, "get_theme_color") else "#DC143C"
+        theme_color = shell.get_theme_color() if shell and hasattr(shell, "get_theme_color") else "#DC143C"
         self.setStyleSheet(load_stylesheet(theme_color=theme_color))
         self.sampler = NetworkSampler()
         self._busy = False
@@ -93,21 +99,27 @@ class NetworkTab(QWidget, TaskRunnerMixin):
         self.timer.timeout.connect(self.refresh)
 
     def showEvent(self, event):
+        """Start sampling when the tab becomes visible, resetting the sampler for fresh rates."""
         super().showEvent(event)
         self.sampler.reset()
         self.refresh()
         self.timer.start()
 
     def hideEvent(self, event):
+        """Stop the refresh timer when the tab is hidden to avoid wasted sampling."""
         self.timer.stop()
         super().hideEvent(event)
 
     def refresh(self):
+        """Sample network statistics asynchronously and update both tables;
+        overlapping refreshes are skipped."""
         if self._busy:
             return
         self._busy = True
 
         def done(result):
+            """Fill the interface and application tables from the sample,
+            sorted by activity, and note when per-app data is unavailable."""
             self._busy = False
             if isinstance(result, Exception):
                 log_warning(f"Network sampling failed: {result}")

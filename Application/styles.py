@@ -11,7 +11,8 @@ DEFAULT_STYLE_VALUES = {
 }
 
 
-def load_stylesheet(name="launcher.qss", **values):
+def load_stylesheet(name="shell.qss", **values):
+    """Load a QSS stylesheet template and substitute theme values, using the defaults for any value not overridden."""
     template = Template((STYLES_DIR / name).read_text(encoding="utf-8"))
     style_values = {**DEFAULT_STYLE_VALUES, **values}
     return template.substitute(style_values)

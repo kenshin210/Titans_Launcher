@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (
     QPushButton, QVBoxLayout, QWidget,
 )
 
-from Application.core.file_check import check_launcher, check_packages
+from Application.core.file_check import check_shell, check_packages
 from Application.core.packages import run_pacman
 from Application.styles import load_stylesheet
 from Application.ui.Settings.AsyncTask import TaskRunnerMixin
@@ -23,34 +23,44 @@ class FileCheck(QObject, TaskRunnerMixin):
     changed = pyqtSignal()
 
     def __init__(self, owner, update_task):
+        """Initialize file-check state shared across the shell, tracking the
+        update task so checks never overlap a running package operation."""
         super().__init__(owner)
         self.update_task = update_task
         self.privilege_manager = get_privilege_manager()
         self.busy = False
-        self.status = "Run a file check to verify this launcher and installed packages."
+        self.status = "Run a file check to verify this shell and installed packages."
         self.report = ""
         self.packages = []
 
     def start(self, pacman, privilege, audit_operation_id=None):
+        """Run an asynchronous integrity check of shell build files and all
+        installed pacman packages, updating status, report, and the privilege
+        audit log when the check completes."""
         if self.busy or self.update_task.process is not None:
             return
         self.busy = True
         self.packages = []
-        self.status = "Checking launcher files and all installed packages; authenticate if prompted."
+        self.status = "Checking shell files and all installed packages; authenticate if prompted."
         self.report = ""
         self.changed.emit()
 
         def work():
-            errors, count = check_launcher()
-            launcher_report = f"Launcher: {count} build files checked.\n"
-            launcher_report += "\n".join(errors) if errors else "Launcher checks passed."
+            """Check shell build files and installed packages, returning the
+            combined report data for the completion callback."""
+            errors, count = check_shell()
+            shell_report = f"Shell: {count} build files checked.\n"
+            shell_report += "\n".join(errors) if errors else "Shell checks passed."
             try:
                 packages, exit_code, output = check_packages(pacman, privilege)
             except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
-                return launcher_report, [], f"Package check failed: {error}", None
-            return launcher_report, packages, output, exit_code
+                return shell_report, [], f"Package check failed: {error}", None
+            return shell_report, packages, output, exit_code
 
         def done(result):
+            """Store the check report, derive a status message from the exit
+            code, record the outcome in the privilege audit log, and notify
+            listeners."""
             self.busy = False
             if isinstance(result, Exception):
                 log_warning(f"File check failed: {result}")
@@ -58,8 +68,8 @@ class FileCheck(QObject, TaskRunnerMixin):
                 audit_status = "failed"
                 return_code = None
             else:
-                launcher_report, self.packages, package_report, exit_code = result
-                self.report = f"{launcher_report}\n\nPackage verification:\n{package_report}"
+                shell_report, self.packages, package_report, exit_code = result
+                self.report = f"{shell_report}\n\nPackage verification:\n{package_report}"
                 if exit_code is None:
                     self.status = "File check incomplete. See the report."
                 elif exit_code:
@@ -81,6 +91,11 @@ class FileCheck(QObject, TaskRunnerMixin):
         self.run_async(work, done)
 
     def repair(self, pacman, privilege, audit_operation_id=None):
+        """Reinstall all packages found by the last check via the update task.
+
+        First re-queries the installed package list and aborts if it changed
+        since the check, so the repair only targets a verified package set.
+        """
         if self.busy or self.update_task.process is not None or not self.packages:
             return
         self.busy = True
@@ -88,6 +103,9 @@ class FileCheck(QObject, TaskRunnerMixin):
         self.changed.emit()
 
         def done(result):
+            """Compare the fresh package list against the checked set and start
+            the repair through the update task if they still match, otherwise
+            report why the repair was not started."""
             if isinstance(result, Exception) or result.returncode != 0:
                 self.status = f"Could not confirm installed packages: {result if isinstance(result, Exception) else result.stderr}"
                 if audit_operation_id and not self.privilege_manager.complete_operation(
@@ -126,9 +144,11 @@ class FileCheck(QObject, TaskRunnerMixin):
 
 
 class FileCheckWidget(QWidget):
-    def __init__(self, launcher, update_widget):
+    def __init__(self, shell, update_widget):
+        """Build the File Check settings page, reusing a shell-wide FileCheck
+        instance and wiring buttons, progress bar, and report output."""
         super().__init__()
-        owner = launcher if launcher is not None else QApplication.instance()
+        owner = shell if shell is not None else QApplication.instance()
         if owner is None:
             raise RuntimeError("File Check requires a QApplication.")
         check = getattr(owner, "_file_check", None)
@@ -140,7 +160,7 @@ class FileCheckWidget(QWidget):
         self.pacman = shutil.which("pacman") if updates.is_arch_based() else None
         self.privilege_manager = get_privilege_manager()
 
-        theme_color = launcher.get_theme_color() if launcher else "#DC143C"
+        theme_color = shell.get_theme_color() if shell else "#DC143C"
         layout = QVBoxLayout(self)
         device_styles.style_device_page(self, layout)
         self.setStyleSheet(self.styleSheet() + load_stylesheet(theme_color=theme_color))
@@ -171,6 +191,8 @@ class FileCheckWidget(QWidget):
         self.sync()
 
     def start_check(self):
+        """Start a file check after verifying pacman is available, nothing else
+        is running, and the privilege manager authorizes the operation."""
         if not self.pacman:
             return
         if self.check.busy or self.update_task.process is not None:
@@ -189,6 +211,8 @@ class FileCheckWidget(QWidget):
         )
 
     def confirm_repair(self):
+        """Ask the user to confirm a full package repair, warn about its
+        risks, and start it once privilege authorization succeeds."""
         if (
             not self.pacman
             or not self.check.packages
@@ -202,7 +226,7 @@ class FileCheckWidget(QWidget):
             "This can download a large amount of data, change system files and run package scripts. "
             "Modified configuration files may need manual merging. Packages not in configured "
             "repositories can prevent the repair. Back up important data first.\n\n"
-            "The launcher itself is not repaired. Continue?",
+            "The shell itself is not repaired. Continue?",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )
@@ -221,6 +245,8 @@ class FileCheckWidget(QWidget):
             )
 
     def sync(self):
+        """Synchronize button states, status text, report output, and progress
+        bar with the current check/repair state and privilege access."""
         active = self.check.busy or self.update_task.process is not None
         can_check = (
             self.privilege_manager

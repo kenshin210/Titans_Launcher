@@ -37,17 +37,20 @@ class SoundDisplaySettingsWidget(QWidget):
         "overscan_spin", "bit_depth_combo", "color_accuracy_combo", "color_format_combo",
     )
 
-    def __init__(self, launcher):
+    def __init__(self, shell):
+        """Build the Sound & Display settings with Display, Sound and Display
+        Profiles tabs, then query the system for the current state.
+        """
         super().__init__()
-        self.launcher = launcher
+        self.shell = shell
         self.setObjectName("soundDisplaySettings")
-        self.setStyleSheet(load_stylesheet(theme_color=launcher.get_theme_color()))
+        self.setStyleSheet(load_stylesheet(theme_color=shell.get_theme_color()))
         self.display_outputs = {}
 
         root_layout = QVBoxLayout(self)
         root_layout.setContentsMargins(0, 0, 0, 0)
         tabs = QTabWidget()
-        tabs.setStyleSheet(tab_widget_stylesheet(launcher.get_theme_color()))
+        tabs.setStyleSheet(tab_widget_stylesheet(shell.get_theme_color()))
         tabs.addTab(
             self._build_page(
                 "Display",
@@ -66,7 +69,7 @@ class SoundDisplaySettingsWidget(QWidget):
         )
         add_settings_tab(
             tabs, "Display Profiles", "display_profiles",
-            lambda: DisplayProfilesWidget(launcher),
+            lambda: DisplayProfilesWidget(shell),
         )
         root_layout.addWidget(tabs)
 
@@ -74,6 +77,7 @@ class SoundDisplaySettingsWidget(QWidget):
 
     @staticmethod
     def _build_page(title_text, description_text, cards):
+        """Wrap a titled, scrollable page containing the given setting cards."""
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
@@ -98,6 +102,7 @@ class SoundDisplaySettingsWidget(QWidget):
 
     @staticmethod
     def _run(command, timeout=4, input_text=None):
+        """Run a system command, returning a CompletedProcess even on failure."""
         try:
             return subprocess.run(
                 command,
@@ -112,9 +117,13 @@ class SoundDisplaySettingsWidget(QWidget):
 
     @staticmethod
     def _is_success(result):
+        """Return True when the command result completed with a zero exit code."""
         return not isinstance(result, Exception) and result.returncode == 0
 
     def _build_audio_card(self):
+        """Build the audio card with sink selection, volume slider, mute
+        checkbox and apply/refresh buttons.
+        """
         card = QFrame()
         card.setObjectName("soundDisplayCard")
         layout = QVBoxLayout(card)
@@ -166,6 +175,10 @@ class SoundDisplaySettingsWidget(QWidget):
         return card
 
     def _build_display_card(self):
+        """Build the display card with output/mode/scale selectors, HDR, color
+        range, overscan, bit depth, colour accuracy and colour format
+        controls, plus apply/refresh buttons.
+        """
         card = QFrame()
         card.setObjectName("soundDisplayCard")
         layout = QVBoxLayout(card)
@@ -252,6 +265,7 @@ class SoundDisplaySettingsWidget(QWidget):
         return card
 
     def _build_cec_card(self):
+        """Build the HDMI-CEC card with TV wake/standby and refresh buttons."""
         card = QFrame()
         card.setObjectName("soundDisplayCard")
         layout = QVBoxLayout(card)
@@ -285,11 +299,16 @@ class SoundDisplaySettingsWidget(QWidget):
         return card
 
     def refresh_all(self):
+        """Re-query audio, display and HDMI-CEC state from the system."""
         self.refresh_audio()
         self.refresh_displays()
         self.refresh_cec()
 
     def refresh_audio(self):
+        """Query PipeWire via wpctl for output sinks and the default sink's
+        volume/mute state, populating and enabling the audio controls only
+        when working audio is detected.
+        """
         wpctl = shutil.which("wpctl")
         self.audio_sink_combo.clear()
         if not wpctl:
@@ -345,6 +364,7 @@ class SoundDisplaySettingsWidget(QWidget):
         )
 
     def apply_audio_settings(self):
+        """Apply the selected sink, volume and mute state through wpctl."""
         wpctl = shutil.which("wpctl")
         if not wpctl:
             return
@@ -364,6 +384,10 @@ class SoundDisplaySettingsWidget(QWidget):
             self.audio_status.setText("PipeWire could not apply one or more audio settings.")
 
     def refresh_displays(self):
+        """Query connected outputs with kscreen-doctor, parsing each output's
+        modes, scale, HDR, color range, VRR and extra capabilities into
+        display_outputs, then repopulate the display selector.
+        """
         kscreen_doctor = shutil.which("kscreen-doctor")
         self.display_outputs.clear()
         self.display_combo.clear()
@@ -430,6 +454,7 @@ class SoundDisplaySettingsWidget(QWidget):
             self.display_status.setText("No connected displays were reported by KScreen.")
 
     def _disable_display_controls(self):
+        """Disable every display control when no usable output is available."""
         for control in (
             self.mode_combo, self.scale_combo, self.hdr_checkbox, self.color_range_combo,
             self.display_apply_button, *(getattr(self, name) for name in self.EXTRA_DISPLAY_CONTROLS),
@@ -442,6 +467,7 @@ class SoundDisplaySettingsWidget(QWidget):
         text = "\n".join(lines)
 
         def find(pattern):
+            """Return the first regex capture from the output text, or None."""
             match = re.search(pattern, text, re.IGNORECASE)
             return match.group(1) if match else None
 
@@ -456,7 +482,11 @@ class SoundDisplaySettingsWidget(QWidget):
         }
 
     def _sync_extra_controls(self, extra):
+        """Enable and populate the overscan/bit-depth/accuracy/format controls
+        from the parsed extra values, disabling any the display lacks.
+        """
         def sync(control, value, setter, tip):
+            """Enable a control and set its value, or disable it with a tooltip."""
             control.setEnabled(value is not None)
             control.setToolTip("" if value is not None else tip)
             if value is not None:
@@ -468,7 +498,9 @@ class SoundDisplaySettingsWidget(QWidget):
         sync(self.overscan_spin, extra["overscan"], lambda v: self.overscan_spin.setValue(int(v)), unsupported)
 
         def set_data(combo):
+            """Build a setter that selects a combo entry by its data value."""
             def setter(value):
+                """Select the combo index whose data matches the given value."""
                 index = combo.findData(value)
                 if index >= 0:
                     combo.setCurrentIndex(index)
@@ -479,6 +511,9 @@ class SoundDisplaySettingsWidget(QWidget):
         sync(self.color_format_combo, extra["color_format"], set_data(self.color_format_combo), unsupported)
 
     def update_display_controls(self, _index):
+        """Load the selected output's modes, scale, HDR, color range and extra
+        capabilities into the controls, and show its adaptive-sync status.
+        """
         connector = self.display_combo.currentData()
         output = self.display_outputs.get(connector)
         if not output:
@@ -532,6 +567,9 @@ class SoundDisplaySettingsWidget(QWidget):
         self.display_status.setText("Display controls ready.")
 
     def apply_display_settings(self):
+        """Translate the chosen controls into kscreen-doctor output commands and
+        run them one by one, stopping and reporting the first rejection.
+        """
         kscreen_doctor = shutil.which("kscreen-doctor")
         connector = self.display_combo.currentData()
         output = self.display_outputs.get(connector)
@@ -571,6 +609,9 @@ class SoundDisplaySettingsWidget(QWidget):
         self.refresh_displays()
 
     def refresh_cec(self):
+        """Detect a usable HDMI-CEC adapter via cec-client (or cec-ctl) and
+        enable the TV power buttons only when cec-client found an adapter.
+        """
         cec_client = shutil.which("cec-client")
         cec_ctl = shutil.which("cec-ctl")
         if cec_client:
@@ -609,6 +650,7 @@ class SoundDisplaySettingsWidget(QWidget):
         self.cec_standby_button.setEnabled(False)
 
     def send_cec_command(self, command):
+        """Send a CEC command (e.g. "on 0") to the TV through cec-client."""
         cec_client = shutil.which("cec-client")
         if not cec_client:
             return

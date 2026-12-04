@@ -8,10 +8,11 @@ OverviewWidget = settings_widget("Application.ui.Settings.TaskManager.Overview",
 
 
 class TaskManagerWidget(QWidget):
-    def __init__(self, launcher=None, parent=None):
+    def __init__(self, shell=None, parent=None):
+        """Build the Task Manager settings page with themed Overview and Applications tabs."""
         super().__init__(parent)
-        self.launcher = launcher
-        theme_color = launcher.get_theme_color() if launcher and hasattr(launcher, "get_theme_color") else "#DC143C"
+        self.shell = shell
+        theme_color = shell.get_theme_color() if shell and hasattr(shell, "get_theme_color") else "#DC143C"
         self.setStyleSheet("color: white;")
 
         root_layout = QVBoxLayout(self)
@@ -19,5 +20,5 @@ class TaskManagerWidget(QWidget):
         self.tabs.setStyleSheet(tab_widget_stylesheet(theme_color))
         root_layout.addWidget(self.tabs)
 
-        add_settings_tab(self.tabs, "Overview", "task_overview", lambda: OverviewWidget(launcher))
-        add_settings_tab(self.tabs, "Applications", "task_applications", lambda: ApplicationsTab(launcher))
+        add_settings_tab(self.tabs, "Overview", "task_overview", lambda: OverviewWidget(shell))
+        add_settings_tab(self.tabs, "Applications", "task_applications", lambda: ApplicationsTab(shell))

@@ -1,7 +1,7 @@
 """
-Process Monitor for Titans Launcher - KDE Independence Phase 0.
+Process Monitor for Titans Shell - KDE Independence Phase 0.
 
-Monitors the Titans Launcher process for crashes, hangs, and other failures.
+Monitors the Titans Shell process for crashes, hangs, and other failures.
 Integrates with systemd for automatic restart and recovery management.
 """
 
@@ -18,7 +18,7 @@ logger = logging.getLogger(__name__)
 
 
 class ProcessMonitor:
-    """Monitors Titans Launcher process health and crash recovery."""
+    """Monitors Titans Shell process health and crash recovery."""
 
     def __init__(self):
         """Initialize the ProcessMonitor."""
@@ -245,7 +245,7 @@ class ProcessMonitor:
             if recovery.is_recovery_active():
                 logger.warning("Recovery is already active; not triggering it again")
                 return
-            success, message = recovery.activate_recovery("Repeated launcher failure")
+            success, message = recovery.activate_recovery("Repeated shell failure")
             if not success:
                 logger.error("Recovery activation failed: %s", message)
         except Exception as e:

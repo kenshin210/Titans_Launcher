@@ -13,6 +13,7 @@ from Application.ui.Settings.DebugLogging import record_debug_code
 def settings_widget(module, name):
     """Resolve the widget inside the page's error boundary, not at panel import."""
     def build(*args, **kwargs):
+        """Import the module and build the widget only when the page is created, so import errors hit the error boundary."""
         return getattr(import_module(module), name)(*args, **kwargs)
     return build
 

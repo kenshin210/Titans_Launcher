@@ -10,6 +10,7 @@ from PyQt6.QtWidgets import QApplication, QLabel, QVBoxLayout, QWidget
 
 class StartupArtwork(QWidget):
     def __init__(self, path, fit, animate, parent=None):
+        """Load the configured artwork as a looping animation or a still image."""
         super().__init__(parent)
         self.fit = fit
         self.movie = None
@@ -35,10 +36,12 @@ class StartupArtwork(QWidget):
                 print(f"Could not load startup image: {path}", file=sys.stderr)
 
     def _restart_movie(self):
+        """Restart multi-frame animations that do not loop on their own."""
         if self.movie is not None and self.movie.frameCount() != 1:
             self.movie.start()
 
     def paintEvent(self, event):
+        """Paint the current artwork frame scaled according to the configured fit mode."""
         super().paintEvent(event)
         pixmap = self.movie.currentPixmap() if self.movie is not None else self.pixmap
         if pixmap.isNull() or self.width() <= 0 or self.height() <= 0:
@@ -61,8 +64,9 @@ class StartupArtwork(QWidget):
 
 class StartupScreen(QWidget):
     def __init__(self, config):
+        """Build the fullscreen loading window from the shell configuration, validating the colour, image and text settings."""
         super().__init__()
-        self.setWindowTitle("Titans Launcher - Starting")
+        self.setWindowTitle("Titans Shell - Starting")
         self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.WindowStaysOnTopHint)
         try:
             color = QColor(config.get("_startup_background_color", "#141414"))
@@ -75,7 +79,7 @@ class StartupScreen(QWidget):
         self.setStyleSheet(f"StartupScreen {{ background-color: {color.name()}; }}")
         layout = QVBoxLayout(self)
         layout.setContentsMargins(40, 30, 40, 30)
-        title = QLabel("TITANS LAUNCHER")
+        title = QLabel("TITANS SHELL")
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         title.setStyleSheet(f"color: {text_color}; font-size: 30px; font-weight: bold;")
         layout.addWidget(title)
@@ -104,6 +108,7 @@ class StartupScreen(QWidget):
 
 
 def main():
+    """Show the loading screen, report READY on stdout, and quit once the shell writes a byte to stdin."""
     with redirect_stdout(sys.stderr):
         from Application.core.config import load_config
         config = load_config()
@@ -114,6 +119,7 @@ def main():
     notifier = QSocketNotifier(sys.stdin.fileno(), QSocketNotifier.Type.Read)
 
     def dismiss():
+        """Consume the dismiss byte from the shell and quit the loading screen."""
         os.read(sys.stdin.fileno(), 1)
         notifier.setEnabled(False)
         app.quit()

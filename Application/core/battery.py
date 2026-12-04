@@ -17,6 +17,8 @@ CONTROLLER_SHORT_NAMES = (
 
 
 def suggest_short_name(device_name):
+    """Derive a short identifier (ps5, xbone, ...) from a Bluetooth device name
+    for labelling controller batteries in the shell."""
     lowered = (device_name or "").lower()
     for needle, short in CONTROLLER_SHORT_NAMES:
         if needle in lowered:
@@ -26,10 +28,12 @@ def suggest_short_name(device_name):
 
 
 def _hex_only(text):
+    """Lowercase text and strip everything but hex digits, for loose MAC matching."""
     return re.sub(r"[^0-9a-f]", "", text.lower())
 
 
 def _run(command, timeout=4):
+    """Run a command and capture its output, returning None on any failure."""
     try:
         return subprocess.run(
             command, capture_output=True, text=True, timeout=timeout, check=False
@@ -39,6 +43,7 @@ def _run(command, timeout=4):
 
 
 def _read(path):
+    """Read a sysfs file as stripped text, returning an empty string on error."""
     try:
         return path.read_text(encoding="utf-8", errors="replace").strip()
     except OSError:
@@ -46,6 +51,7 @@ def _read(path):
 
 
 def _from_bluez(address):
+    """Query bluetoothctl for a device's connection state and battery percentage."""
     bluetoothctl = shutil.which("bluetoothctl")
     if not bluetoothctl:
         return None
@@ -62,6 +68,8 @@ def _from_bluez(address):
 
 
 def _from_sysfs(address):
+    """Find a kernel power_supply entry matching the device address and read
+    its capacity and charging status."""
     wanted = _hex_only(address)
     if not POWER_SUPPLY_DIR.is_dir():
         return None
@@ -79,6 +87,8 @@ def _from_sysfs(address):
 
 
 def _from_upower(address):
+    """Search UPower devices for the address and read battery percentage and
+    charging state."""
     upower = shutil.which("upower")
     if not upower:
         return None

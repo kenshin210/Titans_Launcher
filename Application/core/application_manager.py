@@ -1,5 +1,5 @@
 """
-Application Manager for Titans Launcher - KDE Independence Phase 1.
+Application Manager for Titans Shell - KDE Independence Phase 1.
 
 Manages multiple concurrent applications, including launch, lifecycle tracking,
 crash isolation, and app switching UI integration.
@@ -22,6 +22,7 @@ from datetime import datetime
 logger = logging.getLogger(__name__)
 
 _VALID_APP_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
+MAX_RETAINED_APP_HISTORY = 100
 
 
 class AppState(Enum):
@@ -100,6 +101,17 @@ class ApplicationManager:
 
     def _save_app_state(self) -> None:
         """Save current application state."""
+        completed_apps = sorted(
+            (
+                (app.terminated_at or app.launched_at or "", app_id)
+                for app_id, app in self.running_apps.items()
+                if app.state in (AppState.STOPPED.value, AppState.CRASHED.value)
+            ),
+            reverse=True,
+        )
+        for _timestamp, app_id in completed_apps[MAX_RETAINED_APP_HISTORY:]:
+            del self.running_apps[app_id]
+
         temporary_path = None
         try:
             data = {
@@ -262,7 +274,7 @@ class ApplicationManager:
 
             process = self._processes.get(app_id)
             if process is None:
-                return False, f"App {app.name} is not running in this launcher session"
+                return False, f"App {app.name} is not running in this shell session"
             if process.poll() is not None:
                 self.check_app_health(app_id)
                 return True, f"App {app.name} already exited"
@@ -325,7 +337,7 @@ class ApplicationManager:
             
             process = self._processes.get(app_id)
             if process is None:
-                return False, "Process is not managed by this launcher session"
+                return False, "Process is not managed by this shell session"
             return_code = process.poll()
             if return_code is None:
                 if app.state != AppState.STOPPING.value:
@@ -389,7 +401,7 @@ class ApplicationManager:
         logger.warning(f"App {app.name} crashed: {reason}")
 
     def get_app_process(self, app_id: str) -> Optional[subprocess.Popen]:
-        """Return the child process owned by this launcher session."""
+        """Return the child process owned by this shell session."""
         return self._processes.get(app_id)
 
     def mark_app_stopping(self, app_id: str) -> None:

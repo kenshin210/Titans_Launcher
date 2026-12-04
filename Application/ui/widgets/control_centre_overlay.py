@@ -1,4 +1,4 @@
-"""Focusable quick-settings overlay for the launcher."""
+"""Focusable quick-settings overlay for the shell."""
 
 import platform
 
@@ -22,11 +22,15 @@ from Application.ui.controller_navigation import handle_focused_widget_input
 
 
 class ControlCentreOverlay(QDialog, TaskRunnerMixin):
-    """Quick controls and system status presented over the launcher."""
+    """Quick controls and system status presented over the shell."""
 
-    def __init__(self, launcher):
-        super().__init__(launcher)
-        self.launcher = launcher
+    def __init__(self, shell):
+        """Build the full-screen Control Centre overlay on top of the shell:
+        Wi-Fi/Bluetooth toggle buttons, debounced volume and brightness
+        sliders, and status labels, with a 10-second timer that refreshes the
+        system status while the overlay is open."""
+        super().__init__(shell)
+        self.shell = shell
         self.manager = ControlCentreManager()
         self._refresh_running = False
         self._pending_sliders = set()
@@ -115,8 +119,11 @@ class ControlCentreOverlay(QDialog, TaskRunnerMixin):
         self.refresh_status()
 
     def apply_theme(self):
-        config = getattr(self.launcher, "config", {})
-        accent = getattr(self.launcher, "get_theme_color", lambda: "#DC143C")()
+        """Restyle the overlay from the shell's theme: use the accent color for
+        borders and checked states, and switch to a black, yellow-focus palette
+        when high-contrast mode is enabled."""
+        config = getattr(self.shell, "config", {})
+        accent = getattr(self.shell, "get_theme_color", lambda: "#DC143C")()
         high_contrast = config.get("_high_contrast", False)
         surface = "#000000" if high_contrast else "rgba(22, 22, 22, 240)"
         control_surface = "#101010" if high_contrast else "rgba(35, 35, 35, 180)"
@@ -167,6 +174,7 @@ class ControlCentreOverlay(QDialog, TaskRunnerMixin):
 
     @staticmethod
     def _slider():
+        """Create a horizontal 0-100 slider sized for the quick-settings card."""
         slider = QSlider(Qt.Orientation.Horizontal)
         slider.setRange(0, 100)
         slider.setMinimumWidth(280)
@@ -174,6 +182,7 @@ class ControlCentreOverlay(QDialog, TaskRunnerMixin):
 
     @staticmethod
     def _slider_row(slider, label):
+        """Wrap a slider and its value label in a single row widget for a form layout."""
         row = QHBoxLayout()
         row.addWidget(slider, stretch=1)
         row.addWidget(label)
@@ -182,18 +191,23 @@ class ControlCentreOverlay(QDialog, TaskRunnerMixin):
         return container
 
     def showEvent(self, event):
+        """Cover the whole shell window when shown and give focus to the close button."""
         super().showEvent(event)
-        self.setGeometry(self.launcher.rect())
+        self.setGeometry(self.shell.rect())
         self.raise_()
         self.close_button.setFocus()
 
     def refresh_status(self):
+        """Asynchronously fetch the current system status, skipping if a fetch is already in flight."""
         if self._refresh_running:
             return
         self._refresh_running = True
         self.run_async(self.manager.get_status, self._apply_status)
 
     def _apply_status(self, result):
+        """Apply a fetched status snapshot to the UI: sync the toggles and
+        sliders, update the host/network/battery summary line, and list any
+        controls that are unavailable on this system."""
         self._refresh_running = False
         if isinstance(result, Exception):
             self.status_label.setText(f"Could not read system status: {result}")
@@ -212,7 +226,7 @@ class ControlCentreOverlay(QDialog, TaskRunnerMixin):
         )
 
         battery = "--"
-        indicator = getattr(self.launcher, "battery_indicator", None)
+        indicator = getattr(self.shell, "battery_indicator", None)
         if indicator is not None and hasattr(indicator, "percent_label"):
             battery = indicator.percent_label.text()
         self.system_status.setText(
@@ -231,6 +245,8 @@ class ControlCentreOverlay(QDialog, TaskRunnerMixin):
 
     @staticmethod
     def _set_toggle(button, state):
+        """Sync a toggle button with a status dict without re-triggering its
+        signal, appending the detail text to the button label."""
         button.blockSignals(True)
         button.setChecked(state["enabled"])
         button.setEnabled(state["available"])
@@ -239,6 +255,8 @@ class ControlCentreOverlay(QDialog, TaskRunnerMixin):
         button.blockSignals(False)
 
     def _set_slider(self, slider, label, state, name):
+        """Sync a slider and its value label with a status dict without
+        re-triggering signals, noting in the status line when the control is unavailable."""
         available = state["available"]
         slider.blockSignals(True)
         slider.setValue(state["value"])
@@ -249,10 +267,13 @@ class ControlCentreOverlay(QDialog, TaskRunnerMixin):
             self.status_label.setText(f"{name.title()} unavailable: {state['detail']}")
 
     def _run_setting(self, operation):
+        """Run a settings-changing operation asynchronously, showing progress in the status line."""
         self.status_label.setText("Applying setting…")
         self.run_async(operation, self._setting_finished)
 
     def _setting_finished(self, result):
+        """Report the outcome of an applied setting in the status line and
+        schedule a status refresh to reflect the actual system state."""
         if isinstance(result, Exception):
             self.status_label.setText(f"Setting failed: {result}")
         elif result[0]:
@@ -263,12 +284,17 @@ class ControlCentreOverlay(QDialog, TaskRunnerMixin):
             QTimer.singleShot(300, self.refresh_status)
 
     def _set_wifi(self, enabled):
+        """Apply the Wi-Fi toggle asynchronously via the control-centre manager."""
         self._run_setting(lambda: self.manager.set_wifi_enabled(enabled))
 
     def _set_bluetooth(self, enabled):
+        """Apply the Bluetooth toggle asynchronously via the control-centre manager."""
         self._run_setting(lambda: self.manager.set_bluetooth_enabled(enabled))
 
     def _schedule_slider(self, name, value):
+        """Debounce slider changes: remember the latest value and restart a
+        180ms single-shot timer so the setting is applied only after the user
+        stops dragging."""
         self._slider_values[name] = value
         if name not in self._slider_timers:
             timer = QTimer(self)
@@ -279,6 +305,8 @@ class ControlCentreOverlay(QDialog, TaskRunnerMixin):
         self._slider_timers[name].start(180)
 
     def _apply_slider(self, name):
+        """Apply the debounced value of the named slider to the matching
+        volume or brightness setter."""
         self._pending_sliders.discard(name)
         operation = (
             self.manager.set_volume if name == "volume"
@@ -288,6 +316,9 @@ class ControlCentreOverlay(QDialog, TaskRunnerMixin):
         self._run_setting(lambda: operation(value))
 
     def handle_controller_action(self, action):
+        """Dispatch a controller action forwarded by the shell: B closes, A
+        clicks the focused button/checkbox, left/right adjust the focused
+        widget, and up/down move focus. Always returns True (consumed)."""
         if action == "back":
             self.reject()
             return True

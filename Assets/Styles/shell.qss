@@ -56,7 +56,7 @@ QPushButton#applicationSaveButton {
     font-weight: bold;
 }
 
-QLabel#launcherBackground {
+QLabel#shellBackground {
     background-color: #141414;
 }
 
@@ -88,21 +88,21 @@ QMenu#powerMenu::item:selected {
     color: #FFFFFF;
 }
 
-QLabel#launcherTitle {
+QLabel#shellTitle {
     color: #FFFFFF;
     font-size: 38px;
     font-weight: bold;
     background: transparent;
 }
 
-QLabel#launcherClock {
+QLabel#shellClock {
     color: #AAAAAA;
     font-size: 15px;
     font-weight: bold;
     background: transparent;
 }
 
-QPushButton#launcherBackButton {
+QPushButton#shellBackButton {
     background-color: rgba(35, 35, 35, 160);
     color: #FFFFFF;
     font-size: 16px;
@@ -112,14 +112,14 @@ QPushButton#launcherBackButton {
     border: 2px solid rgba(255, 255, 255, 30);
 }
 
-QPushButton#launcherBackButton:hover,
-QPushButton#launcherBackButton:focus {
+QPushButton#shellBackButton:hover,
+QPushButton#shellBackButton:focus {
     color: #FFFFFF;
     background-color: rgba(60, 60, 60, 210);
     border: 2px solid $theme_color;
 }
 
-QPushButton#launcherSettingsButton {
+QPushButton#shellSettingsButton {
     background-color: rgba(35, 35, 35, 140);
     color: #FFFFFF;
     font-size: 16px;
@@ -129,14 +129,14 @@ QPushButton#launcherSettingsButton {
     border: 2px solid rgba(255, 255, 255, 25);
 }
 
-QPushButton#launcherSettingsButton:hover,
-QPushButton#launcherSettingsButton:focus {
+QPushButton#shellSettingsButton:hover,
+QPushButton#shellSettingsButton:focus {
     color: #FFFFFF;
     background-color: rgba(60, 60, 60, 200);
     border: 3px solid $theme_color;
 }
 
-QToolButton#launcherPowerButton {
+QToolButton#shellPowerButton {
     background-color: rgba(35, 35, 35, 140);
     color: #FFFFFF;
     font-size: 24px;
@@ -145,21 +145,21 @@ QToolButton#launcherPowerButton {
     border: 2px solid rgba(255, 255, 255, 25);
 }
 
-QToolButton#launcherPowerButton:hover,
-QToolButton#launcherPowerButton:focus {
+QToolButton#shellPowerButton:hover,
+QToolButton#shellPowerButton:focus {
     color: #FFFFFF;
     background-color: rgba(60, 60, 60, 200);
     border: 3px solid $theme_color;
 }
 
-QToolButton#launcherPowerButton:pressed,
-QToolButton#launcherPowerButton:on,
-QToolButton#launcherPowerButton:checked {
+QToolButton#shellPowerButton:pressed,
+QToolButton#shellPowerButton:on,
+QToolButton#shellPowerButton:checked {
     background-color: rgba(35, 35, 35, 140);
     border: 2px solid rgba(255, 255, 255, 25);
 }
 
-QToolButton#launcherPowerButton::menu-indicator {
+QToolButton#shellPowerButton::menu-indicator {
     width: 0px;
 }
 
@@ -240,7 +240,7 @@ QSlider#soundDisplaySlider::handle:horizontal {
     border-radius: 8px;
 }
 
-/* Settings Panel Buttons - Consistent with launcher style */
+/* Settings Panel Buttons - Consistent with shell style */
 QPushButton#soundDisplayButton {
     background-color: rgba(35, 35, 35, 160);
     color: #FFFFFF;

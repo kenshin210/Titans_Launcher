@@ -20,6 +20,7 @@ PAGE_STYLE = """
 
 
 def style_device_page(widget: QWidget, layout: QVBoxLayout):
+    """Apply the shared About Device page styling, margins, and spacing to a widget."""
     widget.setObjectName("aboutDevicePage")
     widget.setStyleSheet(PAGE_STYLE)
     layout.setContentsMargins(30, 30, 30, 30)
@@ -27,12 +28,14 @@ def style_device_page(widget: QWidget, layout: QVBoxLayout):
 
 
 def create_device_page_title(text: str):
+    """Create a QLabel styled as an About Device page title."""
     title = QLabel(text)
     title.setObjectName("aboutDeviceTitle")
     return title
 
 
 def style_device_form(form: QFormLayout):
+    """Apply consistent margins and spacing to an About Device form layout."""
     form.setContentsMargins(0, 0, 0, 0)
     form.setVerticalSpacing(15)
     form.setHorizontalSpacing(20)

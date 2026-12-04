@@ -39,6 +39,9 @@ class ApplicationEditorDialog(QDialog):
         website_url="",
         website_display_mode="kiosk",
     ):
+        """Build the add/edit application dialog with separate Application and
+        Website entry modes, pre-filling all fields from the given arguments
+        and applying the parent's Titans Shell theme color."""
         super().__init__(parent)
         theme_color = getattr(parent, "get_theme_color", lambda: "#DC143C")()
         self.setObjectName("applicationEditorDialog")
@@ -126,10 +129,13 @@ class ApplicationEditorDialog(QDialog):
         self.toggle_am_path(manage_am)
 
     def toggle_am_path(self, enabled):
+        """Enable or disable the AntiMicroX profile path field and its browse button to match the manage-AntiMicroX checkbox."""
         self.profile_input.setEnabled(enabled)
         self.browse_btn.setEnabled(enabled)
 
     def browse_command(self):
+        """Open the controller-friendly file picker to select the app executable,
+        starting in the first common binary directory that exists."""
         possible_paths = [
             "/usr/bin",
             "/bin",
@@ -144,6 +150,7 @@ class ApplicationEditorDialog(QDialog):
             self.cmd_input.setText(file_path)
 
     def browse_profile(self):
+        """Open the controller-friendly file picker to select an AntiMicroX .amxp profile."""
         file_path, _ = ControllerFileDialog.get_open_file_name(
             self, "Select AntiMicroX Profile", str(Path.home()), "AMXP Files (*.amxp);;All Files (*)"
         )
@@ -151,6 +158,9 @@ class ApplicationEditorDialog(QDialog):
             self.profile_input.setText(file_path)
 
     def accept(self):
+        """Validate the entry before closing: website mode requires a valid
+        http(s) URL, a browser, and Firefox for maximized/fullscreen modes;
+        application mode warns when the executable path does not exist on disk."""
         if self.type_combo.currentData() == "website":
             website_url = self.website_url_input.text().strip()
             if website_url and "://" not in website_url:
@@ -203,6 +213,9 @@ class ApplicationEditorDialog(QDialog):
         super().accept()
 
     def get_data(self):
+        """Return (name, data) for the edited entry. For websites, the command
+        and arguments are derived from the chosen browser, URL, and display
+        mode; for applications, the raw executable and arguments are used."""
         app_type = self.type_combo.currentData()
         if app_type == "website":
             website_url = self.website_url_input.text().strip()

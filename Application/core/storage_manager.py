@@ -1,5 +1,5 @@
 """
-Storage Manager for Titans Launcher - Phase 2 System Integration.
+Storage Manager for Titans Shell - Phase 2 System Integration.
 
 Manages storage devices, mounts, disk usage, and file operations
 via D-Bus without requiring command-line access.
@@ -144,6 +144,11 @@ class StorageManager:
         volumes = []
 
         def walk(device, parent_path=None, parent_removable=False):
+            """Recurse the lsblk device tree, collecting partitions as StorageVolumes.
+
+            Disks establish the parent path and removable flag that their
+            partitions inherit; children are visited depth-first.
+            """
             path = device.get("path")
             removable = str(device.get("rm", "0")).lower() in {"1", "true", "yes"}
             device_type = device.get("type")
@@ -384,6 +389,7 @@ class StorageManager:
 
     @staticmethod
     def _is_valid_device_path(device: str) -> bool:
+        """Validate that the string is a safe /dev path with no traversal components."""
         if not isinstance(device, str) or re.fullmatch(
             r"/dev/[A-Za-z0-9._+-]+(?:/[A-Za-z0-9._+-]+)*", device
         ) is None:
@@ -392,6 +398,7 @@ class StorageManager:
 
     @staticmethod
     def _run_udisks(arguments: List[str], success_message: str) -> Tuple[bool, str]:
+        """Run a udisksctl command and return (success, detail or success message)."""
         try:
             result = subprocess.run(
                 ["udisksctl", *arguments],

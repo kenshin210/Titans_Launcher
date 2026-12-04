@@ -115,16 +115,23 @@ class NetworkSampler:
     """Upload/download rates per interface and per application, between consecutive calls."""
 
     def __init__(self):
+        """Start with no previous sample so the first call yields zero rates."""
         self._previous_time = None
         self._previous_interfaces = {}
         self._previous_sockets = {}
 
     def reset(self):
+        """Discard previous counters so the next sample starts a fresh interval."""
         self._previous_time = None
         self._previous_interfaces = {}
         self._previous_sockets = {}
 
     def sample(self):
+        """Read interface and socket counters and compute rates since the previous call.
+
+        Returns per-interface upload/download rates plus per-application
+        aggregates derived from socket byte deltas over the elapsed interval.
+        """
         now = time.monotonic()
         elapsed = (now - self._previous_time) if self._previous_time else None
         interfaces = read_interface_totals()

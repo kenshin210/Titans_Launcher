@@ -1,5 +1,5 @@
 """
-Notification System for Titans Launcher - Phase 2 System Integration.
+Notification System for Titans Shell - Phase 2 System Integration.
 
 Provides desktop notifications via D-Bus Notifications specification
 for system events and user notifications.
@@ -51,19 +51,24 @@ class NotificationPreferences:
     """Persist per-user notification category preferences with private permissions."""
 
     def __init__(self, path: Optional[Path] = None):
+        """Resolve the preferences file path and load the saved category settings."""
         config_home = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
-        self.path = path or config_home / "Titans-launcher" / "notifications.json"
-        self._enabled = self._load()
+        self.path = path or config_home / "Titans-shell" / "notifications.json"
+        legacy_path = config_home / "Titans-launcher" / "notifications.json"
+        source = legacy_path if path is None and not self.path.exists() and legacy_path.exists() else self.path
+        self._enabled = self._load(source)
 
     @staticmethod
     def _supported_categories():
+        """Return the set of valid notification category values."""
         return {category.value for category in NotificationCategory}
 
-    def _load(self) -> Dict[str, bool]:
-        if not self.path.exists():
+    def _load(self, source: Path) -> Dict[str, bool]:
+        """Read saved preferences from disk, rejecting unknown categories or bad values."""
+        if not source.exists():
             return {}
         try:
-            data = json.loads(self.path.read_text(encoding="utf-8"))
+            data = json.loads(source.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as error:
             raise ValueError(f"Could not read notification preferences: {error}") from error
         if not isinstance(data, dict) or any(
@@ -74,17 +79,24 @@ class NotificationPreferences:
         return data
 
     def is_enabled(self, category: str) -> bool:
+        """Return whether a category is enabled; unset categories default to enabled."""
         if category not in self._supported_categories():
             raise ValueError(f"Unsupported notification category: {category}")
         return self._enabled.get(category, True)
 
     def get_preferences(self) -> Dict[str, bool]:
+        """Return every supported category mapped to its enabled state."""
         return {
             category: self._enabled.get(category, True)
             for category in sorted(self._supported_categories())
         }
 
     def set_enabled(self, category: str, enabled: bool) -> None:
+        """Persist a category preference atomically with private 0600 permissions.
+
+        Writes the updated JSON to a temporary file, fsyncs it, then replaces
+        the preferences file so a failure cannot corrupt saved settings.
+        """
         if category not in self._supported_categories() or not isinstance(enabled, bool):
             raise ValueError("Invalid notification category preference")
         updated = {**self._enabled, category: enabled}

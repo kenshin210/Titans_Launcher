@@ -15,6 +15,11 @@ if [[ -z "$mode" ]]; then
         mode=--cli
     fi
 fi
+if [[ "$mode" == --gui ]] && ! command -v zenity >/dev/null 2>&1; then
+    printf 'Zenity is unavailable; using terminal autostart setup.\n' >&2
+    unset TITANS_SETUP_GUI
+    mode=--cli
+fi
 case "$mode" in
     --gui)
         source "$SCRIPT_DIR/InstallerDialogs.sh"
@@ -33,12 +38,12 @@ if (( EUID == 0 )); then
     printf 'Run this script as the desktop user, not root.\n' >&2
     exit 1
 fi
-if [[ ! -x "$SCRIPT_DIR/.venv/bin/python" ]] || [[ ! -f "$SCRIPT_DIR/launcher.py" ]]; then
+if [[ ! -x "$SCRIPT_DIR/.venv/bin/python" ]] || [[ ! -f "$SCRIPT_DIR/shell.py" ]]; then
     printf 'Install Titans with ArchModuleInstall.sh before configuring startup.\n' >&2
     exit 1
 fi
 if [[ "$SCRIPT_DIR" == *[$'\\\n\r\t"$`%']* ]]; then
-    printf 'The launcher path contains characters unsupported by this setup script.\n' >&2
+    printf 'The shell path contains characters unsupported by this setup script.\n' >&2
     exit 1
 fi
 for command in sudo visudo pacman; do
@@ -75,7 +80,10 @@ if [[ "${TITANS_SETUP_GUI:-}" == 1 ]]; then
         exit 1
     fi
 else
-    read -r -p 'Type YES to continue: ' confirmation
+    if ! read -r -p 'Type YES to continue: ' confirmation; then
+        printf 'No confirmation received. Run autostart setup in a terminal.\n' >&2
+        exit 1
+    fi
     if [[ "$confirmation" != YES ]]; then
         printf 'Setup cancelled.\n' >&2
         exit 1
@@ -89,8 +97,10 @@ sudo -A visudo -c -f "$rule"
 sudo -A install -o root -g root -m 0440 -- "$rule" "/etc/sudoers.d/titans-pacman-$username"
 
 mkdir -p -- "$config_home/autostart"
-desktop="$config_home/autostart/titans-launcher.desktop"
-printf '[Desktop Entry]\nType=Application\nName=Titans Launcher\nExec="%s/.venv/bin/python" "%s/launcher.py"\nTerminal=false\n' \
+# Remove the legacy autostart entry so upgraded installs do not start twice.
+rm -f -- "$config_home/autostart/titans-launcher.desktop"
+desktop="$config_home/autostart/titans-shell.desktop"
+printf '[Desktop Entry]\nType=Application\nName=Titans Shell\nExec="%s/.venv/bin/python" "%s/shell.py"\nTerminal=false\n' \
     "$SCRIPT_DIR" "$SCRIPT_DIR" > "$desktop"
 printf 'Desktop autostart installed at %s\n' "$desktop"
 printf 'Passwordless pacman configured for %s.\n' "$username"

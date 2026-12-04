@@ -12,6 +12,8 @@ class ControlCentreManager:
     """Read and change controls supported by common Linux desktop tools."""
 
     def _run(self, executable, *arguments):
+        """Run a desktop tool if installed, returning its CompletedProcess,
+        None when missing, or a synthetic failure result on execution errors."""
         path = shutil.which(executable)
         if not path:
             return None
@@ -30,6 +32,7 @@ class ControlCentreManager:
 
     @staticmethod
     def _result(result, missing_message):
+        """Normalise a command result to (success, detail text)."""
         if result is None:
             return False, missing_message
         if result.returncode:
@@ -37,6 +40,12 @@ class ControlCentreManager:
         return True, result.stdout.strip()
 
     def get_status(self):
+        """Collect Wi-Fi, Bluetooth, volume, brightness, and network state.
+
+        Probes nmcli, bluetoothctl, wpctl, and brightnessctl, parsing each
+        tool's output into availability, value, and detail fields for the
+        Control Centre overlay.
+        """
         wifi_result = self._run("nmcli", "-t", "-f", "WIFI", "radio")
         wifi_ok, wifi_value = self._result(wifi_result, "nmcli unavailable")
 
@@ -87,20 +96,25 @@ class ControlCentreManager:
         }
 
     def set_wifi_enabled(self, enabled):
+        """Turn the Wi-Fi radio on or off through nmcli."""
         return self._set("nmcli", "radio", "wifi", "on" if enabled else "off")
 
     def set_bluetooth_enabled(self, enabled):
+        """Power the Bluetooth adapter on or off through bluetoothctl."""
         return self._set("bluetoothctl", "power", "on" if enabled else "off")
 
     def set_volume(self, value):
+        """Set the default audio sink volume to a clamped 0-100 percent via wpctl."""
         value = max(0, min(100, int(value)))
         return self._set("wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", f"{value / 100:.2f}")
 
     def set_brightness(self, value):
+        """Set the screen backlight to a clamped 0-100 percent via brightnessctl."""
         value = max(0, min(100, int(value)))
         return self._set("brightnessctl", "set", f"{value}%")
 
     def _set(self, executable, *arguments):
+        """Run a quick-setting change command and log a failure if it fails."""
         result = self._run(executable, *arguments)
         success, detail = self._result(result, f"{executable} unavailable")
         if not success:

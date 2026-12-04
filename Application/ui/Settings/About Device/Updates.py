@@ -30,6 +30,8 @@ device_styles = import_module("Application.ui.Settings.About Device.DeviceStyles
 
 
 def is_arch_based():
+    """Return True when /etc/os-release identifies an Arch-based distribution
+    via its ID or ID_LIKE fields."""
     try:
         lines = Path("/etc/os-release").read_text(encoding="utf-8").lower().splitlines()
     except OSError:
@@ -45,6 +47,8 @@ class SystemUpdate(QObject):
     changed = pyqtSignal()
 
     def __init__(self, parent):
+        """Initialize the shared update task state: process handle, status and
+        output buffers, progress tracking, and privilege audit bookkeeping."""
         super().__init__(parent)
         self.process = None
         self.status = ""
@@ -66,6 +70,12 @@ class SystemUpdate(QObject):
         audit_operation=None,
         audit_operation_id=None,
     ):
+        """Launch a pacman update/repair command in a QProcess.
+
+        Resets progress state, merges stdout/stderr with a C locale for stable
+        parsing, optionally feeds input (e.g. a package list) to stdin, and
+        records audit details for completion reporting.
+        """
         if self.process is not None:
             return
         self.operation = operation
@@ -89,6 +99,7 @@ class SystemUpdate(QObject):
         process.errorOccurred.connect(self._error)
         if input_text is not None:
             def send_input():
+                """Write the queued stdin text to the started process and close its write channel."""
                 process.write(input_text.encode("utf-8"))
                 process.closeWriteChannel()
             process.started.connect(send_input)
@@ -96,6 +107,8 @@ class SystemUpdate(QObject):
         process.start(command[0], command[1:])
 
     def _read_output(self):
+        """Decode new process output incrementally, append it to the capped
+        output buffer, and parse each complete line for progress updates."""
         text = self._decoder.decode(bytes(self.process.readAllStandardOutput()))
         if not text:
             return
@@ -108,6 +121,12 @@ class SystemUpdate(QObject):
         self.changed.emit()
 
     def _parse_line(self, line):
+        """Update progress from a pacman output line.
+
+        Captures the total package count, counts per-package install/upgrade
+        actions to compute a percentage, and switches to an indeterminate
+        "finishing" phase when post-transaction hooks begin.
+        """
         match = re.search(r"\bPackages \((\d+)\)", line)
         if match:
             self.total = int(match.group(1))
@@ -122,6 +141,9 @@ class SystemUpdate(QObject):
             self.progress_text = "Finishing repair..." if self.operation == "repair" else "Finishing update..."
 
     def _finished(self, exit_code, exit_status):
+        """Handle process completion: flush remaining output, set the final
+        status/progress based on the exit code, record the privilege audit
+        outcome, and release the QProcess."""
         self._read_output()
         tail = self._decoder.decode(b"", final=True)
         if tail:
@@ -151,6 +173,8 @@ class SystemUpdate(QObject):
         self._release_process()
 
     def _error(self, error):
+        """Handle QProcess errors, treating FailedToStart as fatal (audit and
+        release the process) and merely reporting other process errors."""
         if error == QProcess.ProcessError.FailedToStart:
             log_error(f"System {self.operation} failed to start: {self.process.errorString()}")
             self.status = f"Could not start the {self.operation} command: {self.process.errorString()}"
@@ -165,6 +189,8 @@ class SystemUpdate(QObject):
             self.changed.emit()
 
     def _finish_audit(self, status, return_code):
+        """Record the operation outcome in the privilege audit log once,
+        returning True when no audit is pending or logging succeeds."""
         if self.audit_operation_id is None:
             return True
         from Application.core.privilege_manager import get_privilege_manager
@@ -180,6 +206,7 @@ class SystemUpdate(QObject):
         )
 
     def _release_process(self):
+        """Clear and schedule deletion of the finished QProcess, then notify listeners."""
         process = self.process
         self.process = None
         process.deleteLater()
@@ -187,22 +214,28 @@ class SystemUpdate(QObject):
 
 
 class SystemUpdateWidget(QWidget, TaskRunnerMixin):
-    def __init__(self, launcher=None):
+    def __init__(self, shell=None):
+        """Build the System Update settings page.
+
+        Reuses shell-wide SystemUpdate and GitHubUpdateService instances, and
+        creates controls for shell updates (channel, custom source, install)
+        and pacman system updates (check, update, progress, output log).
+        """
         super().__init__()
-        self.launcher = launcher
-        owner = launcher if launcher is not None else QApplication.instance()
+        self.shell = shell
+        owner = shell if shell is not None else QApplication.instance()
         self.owner = owner
         if not hasattr(owner, "_system_update"):
             owner._system_update = SystemUpdate(owner)
         self.update_task = owner._system_update
-        if not hasattr(owner, "_launcher_update_service"):
-            owner._launcher_update_service = GitHubUpdateService(owner, auto_start=False)
-        self.launcher_update_service = owner._launcher_update_service
-        theme_color = launcher.get_theme_color() if launcher else "#DC143C"
+        if not hasattr(owner, "_shell_update_service"):
+            owner._shell_update_service = GitHubUpdateService(owner, auto_start=False)
+        self.shell_update_service = owner._shell_update_service
+        theme_color = shell.get_theme_color() if shell else "#DC143C"
 
         layout = QVBoxLayout(self)
         device_styles.style_device_page(self, layout)
-        # Page style first, then the shared launcher button/list styles on top.
+        # Page style first, then the shared shell button/list styles on top.
         self.setStyleSheet(self.styleSheet() + load_stylesheet(theme_color=theme_color))
         layout.addWidget(device_styles.create_device_page_title("System Update"))
 
@@ -210,8 +243,8 @@ class SystemUpdateWidget(QWidget, TaskRunnerMixin):
         self.status.setWordWrap(True)
         layout.addWidget(self.status)
 
-        launcher_update_title = QLabel("Launcher updates")
-        layout.addWidget(launcher_update_title)
+        shell_update_title = QLabel("Shell updates")
+        layout.addWidget(shell_update_title)
         self.installed_version_label = QLabel()
         self.next_version_label = QLabel()
         self.installed_version_label.setWordWrap(True)
@@ -222,7 +255,7 @@ class SystemUpdateWidget(QWidget, TaskRunnerMixin):
         channel_row.addWidget(QLabel("Update channel:"))
         self.update_channel_combo = QComboBox()
         self.update_channel_combo.addItems(UPDATE_CHANNELS)
-        self.update_channel_combo.setCurrentText(self.launcher_update_service.channel)
+        self.update_channel_combo.setCurrentText(self.shell_update_service.channel)
         self.update_channel_combo.currentTextChanged.connect(self._set_update_channel)
         channel_row.addWidget(self.update_channel_combo)
         channel_row.addStretch()
@@ -233,13 +266,13 @@ class SystemUpdateWidget(QWidget, TaskRunnerMixin):
         custom_layout.addWidget(QLabel("GitHub repository:"))
         self.custom_repository = QLineEdit()
         self.custom_repository.setPlaceholderText("owner/repository")
-        repository = self.launcher_update_service.custom_repository
+        repository = self.shell_update_service.custom_repository
         self.custom_repository.setText(repository if isinstance(repository, str) else "")
         custom_layout.addWidget(self.custom_repository)
         custom_layout.addWidget(QLabel("Branch:"))
         self.custom_branch = QLineEdit()
         self.custom_branch.setPlaceholderText("main")
-        branch = self.launcher_update_service.custom_branch
+        branch = self.shell_update_service.custom_branch
         self.custom_branch.setText(branch if isinstance(branch, str) else "")
         custom_layout.addWidget(self.custom_branch)
         self.apply_custom_button = QPushButton("Apply Custom Source")
@@ -247,21 +280,21 @@ class SystemUpdateWidget(QWidget, TaskRunnerMixin):
         self.apply_custom_button.clicked.connect(self._apply_custom_source)
         custom_layout.addWidget(self.apply_custom_button)
         layout.addWidget(self.custom_source_row)
-        self.custom_repository.textChanged.connect(self._sync_launcher_update)
-        self.custom_branch.textChanged.connect(self._sync_launcher_update)
-        self.launcher_update_status = QLabel()
-        self.launcher_update_status.setWordWrap(True)
-        layout.addWidget(self.launcher_update_status)
-        launcher_actions = QHBoxLayout()
-        self.check_launcher_button = QPushButton("Check GitHub")
-        self.install_launcher_button = QPushButton("Install Launcher Update")
-        for button in (self.check_launcher_button, self.install_launcher_button):
+        self.custom_repository.textChanged.connect(self._sync_shell_update)
+        self.custom_branch.textChanged.connect(self._sync_shell_update)
+        self.shell_update_status = QLabel()
+        self.shell_update_status.setWordWrap(True)
+        layout.addWidget(self.shell_update_status)
+        shell_actions = QHBoxLayout()
+        self.check_shell_button = QPushButton("Check GitHub")
+        self.install_shell_button = QPushButton("Install Shell Update")
+        for button in (self.check_shell_button, self.install_shell_button):
             button.setObjectName("soundDisplayButton")
-            launcher_actions.addWidget(button)
-        launcher_actions.addStretch()
-        layout.addLayout(launcher_actions)
-        self.check_launcher_button.clicked.connect(self.launcher_update_service.check)
-        self.install_launcher_button.clicked.connect(self.start_launcher_update)
+            shell_actions.addWidget(button)
+        shell_actions.addStretch()
+        layout.addLayout(shell_actions)
+        self.check_shell_button.clicked.connect(self.shell_update_service.check)
+        self.install_shell_button.clicked.connect(self.start_shell_update)
 
         actions = QHBoxLayout()
         self.check_button = QPushButton("Check for Updates")
@@ -303,70 +336,88 @@ class SystemUpdateWidget(QWidget, TaskRunnerMixin):
         else:
             self.status.setText("Press Check for Updates to see what is available.")
         self.update_task.changed.connect(self._sync_update)
-        self.launcher_update_service.changed.connect(self._sync_launcher_update)
+        self.shell_update_service.changed.connect(self._sync_shell_update)
         if self.update_task.status:
             self._sync_update()
-        self._sync_launcher_update()
+        self._sync_shell_update()
 
     def _set_update_channel(self, branch):
+        """Switch the shell update channel, reverting the combo box and warning
+        the user if the service rejects the branch; "Custom" defers to the
+        custom source fields."""
         if branch == "Custom":
-            self._sync_launcher_update()
+            self._sync_shell_update()
             return
         try:
-            self.launcher_update_service.set_branch(branch)
+            self.shell_update_service.set_branch(branch)
         except (RuntimeError, ValueError) as error:
-            QMessageBox.warning(self, "Launcher Update Channel", str(error))
+            QMessageBox.warning(self, "Shell Update Channel", str(error))
             self.update_channel_combo.blockSignals(True)
-            self.update_channel_combo.setCurrentText(self.launcher_update_service.channel)
+            self.update_channel_combo.setCurrentText(self.shell_update_service.channel)
             self.update_channel_combo.blockSignals(False)
-        self._sync_launcher_update()
+        self._sync_shell_update()
 
     def _apply_custom_source(self):
+        """Apply the entered custom GitHub repository/branch as the shell
+        update source, warning the user on validation errors."""
         try:
-            self.launcher_update_service.set_custom_source(
+            self.shell_update_service.set_custom_source(
                 self.custom_repository.text(), self.custom_branch.text(),
             )
         except (RuntimeError, ValueError) as error:
-            QMessageBox.warning(self, "Custom Launcher Source", str(error))
-        self._sync_launcher_update()
+            QMessageBox.warning(self, "Custom Shell Source", str(error))
+        self._sync_shell_update()
 
     def _custom_source_pending(self):
+        """Return True when "Custom" is selected but the entered repository or
+        branch has not yet been applied to the shell update service."""
         return self.update_channel_combo.currentText() == "Custom" and (
-            self.launcher_update_service.channel != "Custom"
-            or self.custom_repository.text().strip() != self.launcher_update_service.custom_repository
-            or self.custom_branch.text().strip() != self.launcher_update_service.custom_branch
+            self.shell_update_service.channel != "Custom"
+            or self.custom_repository.text().strip() != self.shell_update_service.custom_repository
+            or self.custom_branch.text().strip() != self.shell_update_service.custom_branch
         )
 
-    def start_launcher_update(self):
+    def start_shell_update(self):
+        """Confirm and install a shell update from GitHub.
+
+        Skips when the service is busy, no update is available, a custom
+        source is unapplied, or a package operation/file check is running;
+        the confirmation warns about trusting the source and removed files.
+        """
         file_check = getattr(self.owner, "_file_check", None)
         if (
-            self.launcher_update_service.busy
-            or not self.launcher_update_service.available
+            self.shell_update_service.busy
+            or not self.shell_update_service.available
             or self._custom_source_pending()
             or self.update_task.process is not None
             or (file_check and file_check.busy)
         ):
             return
-        removed = (self.launcher_update_service.remote_info or {}).get("removed_files", [])
+        removed = (self.shell_update_service.remote_info or {}).get("removed_files", [])
         removal_notice = (
-            f"\nThis update removes {len(removed)} launcher file(s) deleted from the source."
+            f"\nThis update removes {len(removed)} shell file(s) deleted from the source."
             if removed else ""
         )
         answer = QMessageBox.question(
             self,
-            "Install launcher update",
-            f"Download and install launcher files from GitHub "
-            f"{self.launcher_update_service.repository}, branch "
-            f"{self.launcher_update_service.branch}?\n\n"
-            f"Installed version: {self.launcher_update_service.current_version or 'Unavailable'}\n"
-            f"Update version: {(self.launcher_update_service.remote_info or {}).get('version') or 'Not provided by source'}\n\n"
+            "Install shell update",
+            f"Download and install shell files from GitHub "
+            f"{self.shell_update_service.repository}, branch "
+            f"{self.shell_update_service.branch}?\n\n"
+            f"Installed version: {self.shell_update_service.current_version or 'Unavailable'}\n"
+            f"Update version: {(self.shell_update_service.remote_info or {}).get('version') or 'Not provided by source'}\n\n"
             f"Only install sources you trust; this will run their code.{removal_notice}\n"
             "You will be asked to restart only if the update requires it.",
         )
         if answer == QMessageBox.StandardButton.Yes:
-            self.launcher_update_service.install()
+            self.shell_update_service.install()
 
     def check_updates(self):
+        """Asynchronously query pending package updates.
+
+        Prefers checkupdates (fresh, read-only sync) over pacman -Qu (local
+        database only) and shows the pending package list and count.
+        """
         file_check = getattr(self.owner, "_file_check", None)
         if self.update_task.process is not None or (file_check and file_check.busy):
             return
@@ -377,12 +428,16 @@ class SystemUpdateWidget(QWidget, TaskRunnerMixin):
         checkupdates = shutil.which("checkupdates")
 
         def work():
+            """Run the update query command, returning its result and whether
+            the check was fresh (checkupdates) or local (pacman -Qu)."""
             if checkupdates:
                 # checkupdates syncs a temporary database, so it never touches the live one.
                 return run_command([checkupdates], timeout=120), True
             return run_command([self.pacman, "-Qu"], timeout=30), False
 
         def done(result):
+            """Interpret the update query result, accounting for the tools'
+            "nothing pending" exit codes, and display the pending packages."""
             self.check_button.setEnabled(True)
             self.update_button.setEnabled(
                 self.privilege_manager.check_operation_access("system_update")[0]
@@ -408,6 +463,8 @@ class SystemUpdateWidget(QWidget, TaskRunnerMixin):
         self.run_async(work, done)
 
     def start_update(self):
+        """Confirm and start a full system update (pacman -Syu) through the
+        shared update task after privilege authorization succeeds."""
         file_check = getattr(self.owner, "_file_check", None)
         if self.update_task.process is not None or (file_check and file_check.busy):
             return
@@ -438,6 +495,8 @@ class SystemUpdateWidget(QWidget, TaskRunnerMixin):
 
 
     def _sync_update(self):
+        """Mirror the shared update task's status, output, and progress into
+        the widget, auto-scrolling the log and updating related controls."""
         self.status.setText(self.update_task.status)
         self.output.setPlainText(self.update_task.output)
         self.output.verticalScrollBar().setValue(self.output.verticalScrollBar().maximum())
@@ -448,45 +507,50 @@ class SystemUpdateWidget(QWidget, TaskRunnerMixin):
         else:
             self.progress_bar.setRange(0, 100)
             self.progress_bar.setValue(self.update_task.progress)
-        self._sync_launcher_update()
+        self._sync_shell_update()
 
-    def _sync_launcher_update(self):
+    def _sync_shell_update(self):
+        """Refresh the shell update section: channel selection, version labels,
+        custom source visibility, status text, and button enablement based on
+        the update service state and any unapplied custom source."""
         if not self._custom_source_pending():
             self.update_channel_combo.blockSignals(True)
-            self.update_channel_combo.setCurrentText(self.launcher_update_service.channel)
+            self.update_channel_combo.setCurrentText(self.shell_update_service.channel)
             self.update_channel_combo.blockSignals(False)
         custom = self.update_channel_combo.currentText() == "Custom"
         pending = self._custom_source_pending()
         self.installed_version_label.setText(
-            f"Installed version: {self.launcher_update_service.current_version or 'Unavailable'}"
+            f"Installed version: {self.shell_update_service.current_version or 'Unavailable'}"
         )
         if pending:
             next_version = "Apply the custom source first"
-        elif self.launcher_update_service.busy and not self.launcher_update_service.installing:
+        elif self.shell_update_service.busy and not self.shell_update_service.installing:
             next_version = "Checking..."
-        elif self.launcher_update_service.remote_info is None:
+        elif self.shell_update_service.remote_info is None:
             next_version = "Unknown (check GitHub)"
-        elif not self.launcher_update_service.available:
+        elif not self.shell_update_service.available:
             next_version = "No update available"
         else:
-            next_version = self.launcher_update_service.remote_info.get("version") or "Not provided by source"
+            next_version = self.shell_update_service.remote_info.get("version") or "Not provided by source"
         self.next_version_label.setText(f"Next update version: {next_version}")
         self.custom_source_row.setVisible(custom)
-        self.custom_source_row.setEnabled(not self.launcher_update_service.busy)
-        self.launcher_update_status.setText(
+        self.custom_source_row.setEnabled(not self.shell_update_service.busy)
+        self.shell_update_status.setText(
             "Apply the custom source before checking or installing updates."
-            if pending else self.launcher_update_service.status
+            if pending else self.shell_update_service.status
         )
-        self.update_channel_combo.setEnabled(not self.launcher_update_service.busy)
-        self.check_launcher_button.setEnabled(not self.launcher_update_service.busy and not pending)
-        self.install_launcher_button.setEnabled(
-            not self.launcher_update_service.busy
-            and self.launcher_update_service.available
+        self.update_channel_combo.setEnabled(not self.shell_update_service.busy)
+        self.check_shell_button.setEnabled(not self.shell_update_service.busy and not pending)
+        self.install_shell_button.setEnabled(
+            not self.shell_update_service.busy
+            and self.shell_update_service.available
             and self.update_task.process is None
             and not pending
         )
 
     def _sync_controls(self):
+        """Enable or disable the check/update buttons based on running tasks,
+        pacman availability, Arch detection, and privilege access."""
         file_check = getattr(self.owner, "_file_check", None)
         available = self.update_task.process is None and not (file_check and file_check.busy)
         can_update = (

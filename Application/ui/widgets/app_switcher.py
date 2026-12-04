@@ -1,5 +1,5 @@
 """
-App Switcher UI Component for Titans Launcher - Phase 1.
+App Switcher UI Component for Titans Shell - Phase 1.
 
 Provides visual interface for switching between running applications,
 displaying open apps, and managing app lifecycle from the UI.
@@ -25,6 +25,7 @@ class AppButton(QPushButton):
     """Button representing a single running application."""
     
     def __init__(self, app_info: AppInfo, parent=None):
+        """Create a styled tile button for one running app and show its initial name and state."""
         super().__init__(parent)
         self.app_info = app_info
         
@@ -106,19 +107,29 @@ class AppSwitcherWidget(QWidget):
     app_launched = pyqtSignal(str)  # Emits app_id
     
     def __init__(self, parent=None, app_manager: Optional[ApplicationManager] = None):
+        """Build the switcher and prepare its timer for visible-state refreshes."""
         super().__init__(parent)
         self.app_manager = app_manager if app_manager is not None else ApplicationManager()
         self.app_buttons: Dict[str, AppButton] = {}
         self.selected_app_id: Optional[str] = None
         
-        # Start update timer
-        self.update_timer = QTimer()
+        self.update_timer = QTimer(self)
         self.update_timer.timeout.connect(self.update_app_display)
-        self.update_timer.start(2000)  # Update every 2 seconds
         
         self.initUI()
         self.update_app_display()
         logger.info("AppSwitcherWidget initialized")
+
+    def showEvent(self, event):
+        """Refresh running-app state only while the switcher is visible."""
+        super().showEvent(event)
+        self.update_app_display()
+        self.update_timer.start(2000)
+
+    def hideEvent(self, event):
+        """Stop polling while another tab or window is visible."""
+        self.update_timer.stop()
+        super().hideEvent(event)
     
     def initUI(self) -> None:
         """Initialize the UI."""
@@ -202,11 +213,10 @@ class AppSwitcherWidget(QWidget):
     def update_app_display(self) -> None:
         """Update the display with current running apps."""
         try:
-            for app_id, app in self.app_manager.get_all_apps().items():
+            all_apps = self.app_manager.get_all_apps()
+            for app_id, app in all_apps.items():
                 if app.state in {"running", "stopping"}:
                     self.app_manager.check_app_health(app_id)
-            running_apps = self.app_manager.get_running_apps()
-            all_apps = self.app_manager.get_all_apps()
 
             old_buttons = self.app_buttons
             while self.app_grid.count() > 0:
@@ -324,6 +334,7 @@ class AppLauncherDialog(QWidget):
     app_launched = pyqtSignal(str)  # Emits app_id
     
     def __init__(self, parent=None):
+        """Create the app-switching dialog with its own ApplicationManager and build the UI."""
         super().__init__(parent)
         self.app_manager = ApplicationManager()
         self.initUI()

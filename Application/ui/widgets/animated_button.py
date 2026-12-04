@@ -2,10 +2,13 @@ from PyQt6.QtCore import QEasingCurve, QPropertyAnimation, QRect, QSize, Qt
 from PyQt6.QtWidgets import QSizePolicy, QToolButton
 
 
-class AnimatedLauncherButton(QToolButton):
+class AnimatedShellButton(QToolButton):
     ANIMATION_MARGIN = 8
 
     def __init__(self, parent=None, enable_animations=True, enable_glitch=False, theme_color="#DC143C"):
+        """Set up a fixed-size shell tile button with icon-above-text layout,
+        storing the animation/glitch preferences and theme color used by the
+        hover and click animations."""
         super().__init__(parent)
         self.enable_animations = enable_animations
         self.enable_glitch = enable_glitch
@@ -17,13 +20,18 @@ class AnimatedLauncherButton(QToolButton):
         self.original_rect = QRect()
 
     def sizeHint(self):
+        """Return the preferred tile size, midway between the min and max animation sizes."""
         return QSize(225, 235)
 
     def set_original_geometry(self, rect: QRect):
+        """Record the button's resting geometry so hover/click animations can grow from and return to it."""
         self.original_rect = rect
         self.setGeometry(rect)
 
     def enterEvent(self, event):
+        """On hover, animate the button to its enlarged size centered on the
+        resting geometry, applying a small positional offset when the glitch
+        effect is enabled."""
         super().enterEvent(event)
         if self.enable_animations and not self.original_rect.isEmpty():
             target_width, target_height = 235, 245
@@ -41,11 +49,14 @@ class AnimatedLauncherButton(QToolButton):
             )
 
     def leaveEvent(self, event):
+        """When the pointer leaves, animate the button back to its resting geometry."""
         super().leaveEvent(event)
         if self.enable_animations and not self.original_rect.isEmpty():
             self.animate_to(self.original_rect)
 
     def animate_to(self, target_rect: QRect):
+        """Animate the button geometry to target_rect over 120ms with an
+        OutQuad easing, stopping any in-flight geometry animation first."""
         if hasattr(self, "anim") and self.anim.state() == QPropertyAnimation.State.Running:
             self.anim.stop()
         self.anim = QPropertyAnimation(self, b"geometry")
@@ -55,6 +66,9 @@ class AnimatedLauncherButton(QToolButton):
         self.anim.start()
 
     def play_click_animation(self, callback):
+        """Play a brief shrink animation to give click feedback, invoking
+        callback when it finishes; if animations are disabled, invoke the
+        callback immediately."""
         if not self.enable_animations:
             callback()
             return

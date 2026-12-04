@@ -63,11 +63,14 @@ def parse_vpn_connections(output):
 
 
 class VpnSettingsWidget(QWidget, TaskRunnerMixin):
-    def __init__(self, launcher):
+    def __init__(self, shell):
+        """Build the VPN settings page with a connection list card and an
+        import/add card, then load the configured VPN connections.
+        """
         super().__init__()
-        self.launcher = launcher
+        self.shell = shell
         self.setObjectName("soundDisplaySettings")
-        self.setStyleSheet(load_stylesheet(theme_color=launcher.get_theme_color()))
+        self.setStyleSheet(load_stylesheet(theme_color=shell.get_theme_color()))
         self.nmcli = shutil.which("nmcli")
         self.connections = []
 
@@ -90,12 +93,14 @@ class VpnSettingsWidget(QWidget, TaskRunnerMixin):
         self.refresh()
 
     def _make_button(self, text, handler):
+        """Create a styled push button wired to the given click handler."""
         button = QPushButton(text)
         button.setObjectName("soundDisplayButton")
         button.clicked.connect(handler)
         return button
 
     def _build_list_card(self):
+        """Build the card listing VPN connections with toggle/remove/refresh buttons."""
         card = QFrame()
         card.setObjectName("soundDisplayCard")
         card_layout = QVBoxLayout(card)
@@ -121,6 +126,9 @@ class VpnSettingsWidget(QWidget, TaskRunnerMixin):
         return card
 
     def _build_add_card(self):
+        """Build the card for importing a VPN from a configuration file, with
+        type selection and optional username/password fields.
+        """
         card = QFrame()
         card.setObjectName("soundDisplayCard")
         card_layout = QVBoxLayout(card)
@@ -162,6 +170,7 @@ class VpnSettingsWidget(QWidget, TaskRunnerMixin):
         return card
 
     def _set_controls_enabled(self, enabled):
+        """Enable or disable all interactive VPN controls as a group."""
         for widget in (
             self.vpn_list, self.toggle_button, self.remove_button, self.refresh_button,
             self.file_input, self.browse_button, self.type_combo, self.username_input,
@@ -170,16 +179,19 @@ class VpnSettingsWidget(QWidget, TaskRunnerMixin):
             widget.setEnabled(enabled)
 
     def _selected(self):
+        """Return the connection dict stored on the selected list item, or None."""
         item = self.vpn_list.currentItem()
         return item.data(Qt.ItemDataRole.UserRole) if item else None
 
     def _guess_type(self, path):
+        """Auto-select the import type combo entry that matches the chosen file."""
         if Path(path).is_file():
             index = self.type_combo.findData(guess_import_type(path))
             if index >= 0:
                 self.type_combo.setCurrentIndex(index)
 
     def browse_file(self):
+        """Open a controller-friendly file picker for a VPN configuration file."""
         path, _ = ControllerFileDialog.get_open_file_name(
             self, "Select VPN configuration", str(Path.home()),
             "VPN configuration (*.ovpn *.conf);;All files (*)",
@@ -188,6 +200,9 @@ class VpnSettingsWidget(QWidget, TaskRunnerMixin):
             self.file_input.setText(path)
 
     def refresh(self, notice=None):
+        """Reload the VPN connection list from nmcli in the background,
+        preserving the current selection and showing an optional notice.
+        """
         if not self.nmcli:
             self.status.setText("VPN controls unavailable: NetworkManager (nmcli) was not found.")
             self._set_controls_enabled(False)
@@ -197,9 +212,13 @@ class VpnSettingsWidget(QWidget, TaskRunnerMixin):
         selected_uuid = current["uuid"] if current else None
 
         def work():
+            """Query all connections from nmcli in terse format off the UI thread."""
             return run_command([self.nmcli, "-t", "-f", "NAME,UUID,TYPE,ACTIVE", "connection", "show"])
 
         def done(result):
+            """Rebuild the VPN list from the nmcli output, restore the previous
+            selection and summarise configured/connected counts in the status.
+            """
             if isinstance(result, Exception) or result.returncode != 0:
                 error = result if isinstance(result, Exception) else command_error(result)
                 self.status.setText(f"Could not list VPN connections: {error}")
@@ -225,6 +244,7 @@ class VpnSettingsWidget(QWidget, TaskRunnerMixin):
         self.run_async(work, done)
 
     def toggle_selected(self):
+        """Bring the selected VPN connection up or down based on its active state."""
         connection = self._selected()
         if not connection:
             self.status.setText("Select a VPN first.")
@@ -234,9 +254,11 @@ class VpnSettingsWidget(QWidget, TaskRunnerMixin):
         self._set_controls_enabled(False)
 
         def work():
+            """Run the nmcli connection up/down command off the UI thread."""
             return run_command([self.nmcli, "connection", action, "uuid", connection["uuid"]], timeout=60)
 
         def done(result):
+            """Report the toggle outcome and refresh the connection list."""
             self._set_controls_enabled(True)
             if isinstance(result, Exception) or result.returncode != 0:
                 error = result if isinstance(result, Exception) else command_error(result)
@@ -249,6 +271,7 @@ class VpnSettingsWidget(QWidget, TaskRunnerMixin):
         self.run_async(work, done)
 
     def remove_selected(self):
+        """After confirmation, delete the selected VPN connection via nmcli."""
         connection = self._selected()
         if not connection:
             self.status.setText("Select a VPN first.")
@@ -261,9 +284,11 @@ class VpnSettingsWidget(QWidget, TaskRunnerMixin):
         self._set_controls_enabled(False)
 
         def work():
+            """Run the nmcli connection delete command off the UI thread."""
             return run_command([self.nmcli, "connection", "delete", "uuid", connection["uuid"]])
 
         def done(result):
+            """Report the removal outcome and refresh the connection list."""
             self._set_controls_enabled(True)
             if isinstance(result, Exception) or result.returncode != 0:
                 error = result if isinstance(result, Exception) else command_error(result)
@@ -276,6 +301,9 @@ class VpnSettingsWidget(QWidget, TaskRunnerMixin):
         self.run_async(work, done)
 
     def add_vpn(self):
+        """Import the chosen configuration file as a new VPN connection,
+        optionally applying username/password credentials afterwards.
+        """
         path = self.file_input.text().strip()
         if not path or not Path(path).is_file():
             self.status.setText("Choose an existing VPN configuration file first.")
@@ -287,6 +315,9 @@ class VpnSettingsWidget(QWidget, TaskRunnerMixin):
         self.status.setText("Importing VPN...")
 
         def work():
+            """Import the VPN via nmcli and, if credentials were supplied for a
+            non-WireGuard type, apply them to the newly created connection.
+            """
             result = run_command([self.nmcli, "connection", "import", "type", vpn_type, "file", path], timeout=30)
             if result.returncode != 0:
                 return result, None
@@ -302,6 +333,9 @@ class VpnSettingsWidget(QWidget, TaskRunnerMixin):
             return result, extra
 
         def done(result):
+            """Report the import outcome, clear the input fields on success and
+            refresh the list, noting if credentials could not be saved.
+            """
             self._set_controls_enabled(True)
             if isinstance(result, Exception):
                 self.status.setText(f"Could not add VPN: {result}")

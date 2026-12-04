@@ -45,6 +45,7 @@ def apply_system_proxy(config):
     manual = config.get("_proxy_mode", "Off") == "Manual"
 
     def put(schema, key, value):
+        """Set one gsettings key, returning True on success."""
         return run_command([gsettings, "set", schema, key, value]).returncode == 0
 
     ok = put("org.gnome.system.proxy", "mode", "'manual'" if manual else "'none'")

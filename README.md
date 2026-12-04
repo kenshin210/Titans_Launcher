@@ -1,8 +1,8 @@
-# Titans Launcher
+# Titans Shell
 
 **Current version:** see [`VERSION`](./VERSION).
 
-Titans Launcher is a console-style Linux launcher built with PyQt6. Its main
+Titans Shell is a console-style Linux shell built with PyQt6. Its main
 window is borderless and maximized rather than using true fullscreen mode.
 It gives games, desktop apps, streaming services, and website shortcuts
 a shared home screen that is comfortable to use from a couch with a gamepad.
@@ -20,12 +20,12 @@ and Windows and macOS are not supported.
   to keep all shortcuts on one screen. Moving past the first or last tile
   switches pages and wraps around.
 - Track launched applications from the **Running Apps** view.
-- Navigate the launcher with an SDL-compatible controller.
+- Navigate the shell with an SDL-compatible controller.
 - Control Firefox website shortcuts with a built-in controller bridge.
 - Open an on-screen keyboard for use inside and outside Titans.
 - Show weather, Wi-Fi status, and a selected Bluetooth controller or device
   battery on the Home screen.
-- Show the installed launcher version below the Home screen date and time.
+- Show the installed shell version below the Home screen date and time.
 - Show the signed-in Linux account name at the top of the Home screen.
 - Configure an optional idle screensaver under **Settings > General > Screensaver**.
   Add local images, GIFs or videos and choose the idle and rotation intervals.
@@ -53,7 +53,7 @@ and Windows and macOS are not supported.
   notifications, users and sessions, storage, and logging.
 - Show CPU, memory, network, and available temperature information in Task
   Manager.
-- Check for system and launcher updates, verify launcher files, and inspect
+- Check for system and shell updates, verify shell files, and inspect
   package integrity.
 
 The optional **Applications** module uses pacman to search for, install, and
@@ -84,14 +84,8 @@ tool or service is not present.
 Clone the project into a folder owned by your desktop user:
 
 ```sh
-git clone https://github.com/kenshin210/Titans_Launcher.git
-cd Titans_Launcher
-```
-
-The setup interface needs Zenity. Install it if it is not already available:
-
-```sh
-sudo pacman -S --needed zenity
+git clone https://github.com/kenshin210/Titans_Shell.git
+cd Titans_Shell
 ```
 
 Run the installer:
@@ -100,44 +94,53 @@ Run the installer:
 bash ArchModuleInstall.sh --gui
 ```
 
-For a normal first install, choose **Launcher dependencies only**. That installs
+If Zenity is not installed, run this command in a terminal to select an option
+from the terminal menu. The dependency installation installs Zenity for later
+graphical setup. Autostart always requires its separate security confirmation.
+
+For a normal first install, choose **Shell dependencies only**. That installs
 the system tools and Python packages without adding desktop autostart or
 passwordless pacman access.
 
 The installer also:
 
 - Creates `.venv` in the project folder.
-- Verifies the launcher's Python modules can be imported after installation.
+- Verifies the shell's Python modules can be imported after installation.
 - Installs Firefox, AntiMicroX, NetworkManager tools, audio/display helpers, and
   other runtime dependencies.
 - Loads the Linux `uinput` module.
 - Gives the active local desktop user controlled access to `uinput` and keyboard
-  event devices so the launcher can provide controller-based and virtual input.
+  event devices so the shell can provide controller-based and virtual input.
 
 Restart Titans after installation. You may need to sign out and back in before
 new input-device permissions take effect.
 
 Do not run Titans itself as root.
 
+When upgrading an older Launcher ZIP installation, download and extract the
+complete Shell release to a user-owned folder instead of using the old built-in
+updater. The old updater cannot install the renamed Shell files. Existing user
+settings are retained separately in your home directory.
+
 ### Command-line setup
 
 ```sh
-bash ArchModuleInstall.sh --launcher
+bash ArchModuleInstall.sh --shell
 ```
 
-This installs launcher dependencies only. The default mode also does the same
+This installs shell dependencies only. The default mode also does the same
 thing when no graphical session is detected.
 
 After installation, start Titans with:
 
 ```sh
-.venv/bin/python launcher.py
+.venv/bin/python shell.py
 ```
 
 If phone Wi-Fi setup reports missing Python packages after updating an existing
-installation, rerun the launcher dependency installer, then start with the
+installation, rerun the shell dependency installer, then start with the
 virtual environment command above. To install just those packages into an
-existing launcher virtual environment, run:
+existing shell virtual environment, run:
 
 ```sh
 .venv/bin/python -m pip install qrcode dbus-next
@@ -179,7 +182,8 @@ bash SetupAutostart.sh --gui
 
 This creates an XDG autostart entry for the current checkout. It does not enable
 automatic login. Move the checkout? Rerun the script so the entry points to the
-new location.
+new location. Existing Titans Launcher autostart entries continue to work via
+a compatibility entry point; rerun the script to replace the old entry if desired.
 
 ### Important security warning
 
@@ -189,14 +193,14 @@ to **every process running as that user**, not only Titans. Pacman can be used t
 obtain unrestricted root access, so only enable this if every application using
 the account is trusted.
 
-Using **Launcher dependencies only** avoids granting this permission.
+Using **Shell dependencies only** avoids granting this permission.
 
 To remove the setup:
 
-1. Delete `~/.config/autostart/titans-launcher.desktop`.
+1. Delete `~/.config/autostart/titans-shell.desktop` (older installs used
+   `titans-launcher.desktop`).
 2. Remove `/etc/sudoers.d/titans-pacman-USERNAME` with administrator access.
 3. Replace `USERNAME` with the affected login name.
-
 ## Everyday controls
 
 The controller bindings can be changed under **Settings > Controller**. The
@@ -220,7 +224,7 @@ authentication, Titans installs the `firefox-ublock-origin` package for the
 system Firefox installation, including use outside Titans. Restart Firefox and
 approve or enable the add-on if prompted. The package can be removed with
 pacman; Firefox policies or other Firefox installations may affect availability.
-No extension is installed automatically at launcher startup.
+No extension is installed automatically at shell startup.
 
 For Firefox website shortcuts using Titans' built-in controller bridge:
 
@@ -318,17 +322,21 @@ enabled, animated images remain on their first frame.
 Weather requires a city and country to be configured under
 **Settings > General > Weather**.
 
-## System and launcher updates
+## System and shell updates
+
+Shell updates reject sources missing essential Shell entry, configuration, or
+stylesheet files. A Launcher-era branch must be updated before it can provide
+Shell updates.
 
 Open **Settings > About Device > System Update** to manage both Arch system
-updates and launcher updates.
+updates and shell updates.
 
 System updates remain active while Titans is open, even if you navigate away or
-launch another application. The launcher stays locked open until the operation
+launch another application. The shell stays locked open until the operation
 finishes. Check the update status before powering off the device, and back up
 important files before major package work.
 
-Launcher updates:
+Shell updates:
 
 - Check the public **Stable** or **Beta** branch.
 - Support a trusted public **Custom** repository and branch.
@@ -336,12 +344,12 @@ Launcher updates:
 - Require confirmation before downloading or installing an update.
 - Treat a source with an older `VERSION` as up to date; changes at the same
   version can still be installed.
-- Remove obsolete managed launcher files deleted from the selected source.
+- Remove obsolete managed shell files deleted from the selected source.
   Personal settings and untracked user files are not removed.
 - Refuse dirty Git checkouts rather than overwriting local changes.
 - Ask for a restart when changed code requires it.
 
-Installing a custom launcher version runs code from that source as your user, so
+Installing a custom shell version runs code from that source as your user, so
 only use repositories and branches you trust. Private repositories are not
 supported.
 
@@ -350,14 +358,14 @@ The installed version is read from the root
 file manifest:
 
 ```sh
-.venv/bin/python generate_launcher_manifest.py
+.venv/bin/python generate_shell_manifest.py
 ```
 
 ## File checks and package repair
 
 **Settings > About Device > File Check** can:
 
-- Compare launcher files with the bundled SHA-256 manifest.
+- Compare shell files with the bundled SHA-256 manifest.
 - Check the bundled Python files for syntax errors.
 - Use `pacman -Qkk` to inspect installed packages.
 
@@ -376,8 +384,13 @@ data first.
 User settings:
 
 ```text
-~/.config/Titans-launcher/profiles.json
+~/.config/Titans-shell/profiles.json
 ```
+
+If the Shell profile is absent, existing Launcher settings are read from
+`~/.config/Titans-launcher/profiles.json`; saving writes the Shell profile.
+Notification preferences similarly fall back to `Titans-launcher/notifications.json`
+under `XDG_CONFIG_HOME` (or `~/.config` by default).
 
 Application state and crash details:
 

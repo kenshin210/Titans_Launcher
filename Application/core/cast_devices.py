@@ -18,6 +18,7 @@ class CastStatus:
 
 
 def _browser():
+    """Build a pychromecast CastBrowser with its own zeroconf instance, importing lazily."""
     from pychromecast.discovery import CastBrowser, SimpleCastListener, create_zeroconf
 
     return CastBrowser(SimpleCastListener(), create_zeroconf())

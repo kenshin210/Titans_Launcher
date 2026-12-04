@@ -49,9 +49,12 @@ SHIFT_SYMBOLS = {
 
 
 def _keyboard_config(parent):
+    """Walk up from `parent` to find the Titans Shell config dict that holds
+    keyboard appearance settings, checking each widget (or its `shell`
+    attribute); returns an empty dict when none is found."""
     widget = parent
     while widget is not None:
-        owner = getattr(widget, "launcher", widget)
+        owner = getattr(widget, "shell", widget)
         config = getattr(owner, "config", None)
         if isinstance(config, dict):
             return config
@@ -60,6 +63,8 @@ def _keyboard_config(parent):
 
 
 def _keyboard_color(config, key, default):
+    """Read a QColor from the config under `key`, falling back to `default`
+    (with a warning) when the stored value is missing or invalid."""
     try:
         color = QColor(config.get(key, default))
     except TypeError:
@@ -72,12 +77,15 @@ def _keyboard_color(config, key, default):
 
 class KeyboardCard(QWidget):
     def __init__(self, image, color, opacity, parent=None):
+        """Store the background image, fill color, and alpha used to paint the keyboard card."""
         super().__init__(parent)
         self.image = image
         self.color = color
         self.opacity = opacity
 
     def paintEvent(self, event):
+        """Paint the background image centered over the fill color, clipped to
+        the card's rounded-rectangle shape and blended at the configured opacity."""
         super().paintEvent(event)
         if self.image.isNull():
             return
@@ -112,6 +120,11 @@ class OnScreenKeyboard(QDialog):
         self, parent=None, title="Enter text", text="", password=False, theme_color=None,
         target_field=None, input_device=None, background_color=None, appearance=None,
     ):
+        """Build the frameless keyboard dialog: resolve theme and appearance
+        settings (colors, opacity, background image) from the shell config,
+        capture the target field's initial text/cursor state for cancel
+        restore, then lay out the title, key grid, and hint before rendering
+        the letters page."""
         super().__init__(parent)
         theme_color = theme_color or resolve_theme_color(parent)
         config = appearance if isinstance(appearance, dict) else _keyboard_config(parent)
@@ -237,6 +250,10 @@ class OnScreenKeyboard(QDialog):
         self._focus_cursor()
 
     def _render_page(self):
+        """Rebuild the key grid for the current page: create a button per
+        token with the right role, span, and click handler, record the row
+        layout used for controller navigation, and append the cancel button
+        as its own final row."""
         while self.grid.count():
             item = self.grid.takeAt(0)
             if item.widget() is not None:
@@ -275,6 +292,7 @@ class OnScreenKeyboard(QDialog):
         self.rows.append([self.cancel_button])
 
     def _key_caption(self, token):
+        """Label shown on a key: a symbol/word for special tokens, otherwise the (shift-aware) character."""
         captions = {
             "SHIFT": "⇧",
             "BACKSPACE": "⌫",
@@ -287,6 +305,9 @@ class OnScreenKeyboard(QDialog):
         return captions.get(token, self._key_text(token))
 
     def _activate_key(self, token):
+        """Perform a key's action: special tokens map to shift/backspace/space/
+        done/page switches, anything else inserts its character and releases a
+        one-shot shift on the letters page."""
         if token == "SHIFT":
             self.toggle_shift()
         elif token == "BACKSPACE":
@@ -307,6 +328,8 @@ class OnScreenKeyboard(QDialog):
                 self.toggle_shift()
 
     def set_page(self, page):
+        """Switch to another keyboard page (letters/symbols), clearing shift
+        and resetting the cursor before re-rendering the key grid."""
         if page not in KEYBOARD_PAGES or page == self.current_page:
             return
         self.current_page = page
@@ -317,6 +340,9 @@ class OnScreenKeyboard(QDialog):
         self._focus_cursor()
 
     def _focus_cursor(self):
+        """Highlight the key at the controller cursor. In non-activating mode
+        a styled `controllerSelected` property is used so the keyboard never
+        steals focus; otherwise real keyboard focus is given to that key only."""
         row = self.rows[self.cursor_row]
         self.cursor_column = min(self.cursor_column, len(row) - 1)
         if self.non_activating:
@@ -333,6 +359,8 @@ class OnScreenKeyboard(QDialog):
         row[self.cursor_column].setFocus()
 
     def show_without_focus(self):
+        """Show the keyboard as a stay-on-top tool window that never takes
+        focus, so typing is forwarded to another app via the input device."""
         self.non_activating = True
         self.setWindowFlags(
             Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint
@@ -343,6 +371,10 @@ class OnScreenKeyboard(QDialog):
         self.show()
 
     def showEvent(self, event):
+        """When bound to a target field or input device, position the keyboard
+        on the relevant screen: centered horizontally and docked above or
+        below the field (whichever side has more room), shrinking to fit the
+        available space."""
         super().showEvent(event)
         if self.target_field is None and self.input_device is None:
             return
@@ -378,11 +410,15 @@ class OnScreenKeyboard(QDialog):
         self.move(x, y)
 
     def _key_text(self, key):
+        """Character a key produces, applying the shift mapping (symbol or uppercase) when shift is on."""
         if not self.shift:
             return key
         return SHIFT_SYMBOLS.get(key, key.upper())
 
     def insert(self, text):
+        """Insert text at the active destination: the bound target field, the
+        external input device, or the built-in display line; no-op after an
+        input-device error."""
         if self.input_error is not None:
             return
         if self.target_field is not None:
@@ -396,6 +432,8 @@ class OnScreenKeyboard(QDialog):
             self.current_text = self.display.text()
 
     def backspace(self):
+        """Delete one character from the active destination (target field,
+        input device, or built-in display); no-op after an input-device error."""
         if self.input_error is not None:
             return
         if self.target_field is not None:
@@ -409,6 +447,8 @@ class OnScreenKeyboard(QDialog):
             self.current_text = self.display.text()
 
     def _send_input(self, send, *args):
+        """Call an input-device function, recording the error and emitting
+        input_failed on OSError/ValueError; returns True on success."""
         try:
             send(*args)
         except (OSError, ValueError) as error:
@@ -418,18 +458,23 @@ class OnScreenKeyboard(QDialog):
         return True
 
     def toggle_shift(self):
+        """Toggle shift state and relabel every character key to match."""
         self.shift = not self.shift
         for button in self.key_buttons:
             button.setText(self._key_text(button.property("keyToken")))
 
     def type_key(self, button):
+        """Activate the key represented by `button` using its stored token."""
         self._activate_key(button.property("keyToken"))
 
     def finish(self):
+        """Store the final text as the result and accept the dialog."""
         self.result_text = self.target_field.text() if self.target_field is not None else self.current_text
         self.accept()
 
     def reject(self):
+        """Cancel the keyboard, restoring the target field's original text,
+        selection, and cursor position before closing."""
         if self.target_field is not None:
             self.target_field.setText(self.initial_text)
             if self._initial_selection_start >= 0:
@@ -441,6 +486,9 @@ class OnScreenKeyboard(QDialog):
         super().reject()
 
     def handle_controller_action(self, action):
+        """Dispatch a controller action forwarded by the shell: D-pad moves the
+        key cursor with wrap-around, LB deletes, RB inserts a space, A clicks
+        the highlighted key, and B cancels. Always returns True (consumed)."""
         if action == "back":
             self.reject()
         elif action == "previous_tab":
@@ -462,6 +510,8 @@ class OnScreenKeyboard(QDialog):
         return True
 
     def keyPressEvent(self, event):
+        """Let a physical keyboard drive the dialog: Escape cancels, Enter
+        finishes, Backspace deletes, and printable characters are inserted."""
         key = event.key()
         if key == Qt.Key.Key_Escape:
             self.reject()

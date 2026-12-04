@@ -49,6 +49,7 @@ class SettingsFocusOverlay(QWidget):
     """Draw a focus cue above an interface scope without changing its styles."""
 
     def __init__(self, settings, scope=None):
+        """Create the transparent overlay and track focus changes plus a periodic refresh timer."""
         super().__init__(settings)
         self.settings = settings
         self.scope = scope or getattr(settings, "pages", settings)
@@ -63,11 +64,14 @@ class SettingsFocusOverlay(QWidget):
         self.timer.start(100)
 
     def refresh(self, *_args):
+        """Reposition the focus ring around the focused widget inside the scope,
+        clipping to visible ancestors, or hide it when no cue should be drawn.
+        """
         focused = QApplication.focusWidget()
-        launcher = self.settings
-        if not hasattr(launcher, "get_theme_color"):
-            launcher = getattr(self.settings, "launcher", launcher)
-        config = getattr(launcher, "config", {})
+        shell = self.settings
+        if not hasattr(shell, "get_theme_color"):
+            shell = getattr(self.settings, "shell", shell)
+        config = getattr(shell, "config", {})
         if (
             focused is None
             or not self.settings.isVisible()
@@ -105,16 +109,17 @@ class SettingsFocusOverlay(QWidget):
             self.update()
 
     def paintEvent(self, _event):
+        """Draw the focus ring in the configured indicator style, using the high-contrast or theme colour."""
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        launcher = self.settings
-        if not hasattr(launcher, "get_theme_color"):
-            launcher = getattr(self.settings, "launcher", launcher)
-        config = getattr(launcher, "config", {})
+        shell = self.settings
+        if not hasattr(shell, "get_theme_color"):
+            shell = getattr(self.settings, "shell", shell)
+        config = getattr(shell, "config", {})
         color = (
             QColor("#FFFF00")
             if config.get("_high_contrast", False)
-            else QColor(getattr(launcher, "get_theme_color", lambda: "#DC143C")())
+            else QColor(getattr(shell, "get_theme_color", lambda: "#DC143C")())
         )
         mode = focus_indicator_mode(config)
         if mode == FOCUS_BOLD:

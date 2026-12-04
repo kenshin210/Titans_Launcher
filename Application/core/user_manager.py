@@ -21,6 +21,7 @@ class UserManagerError(RuntimeError):
 
 
 def current_user_display_name():
+    """Return the current account's printable GECOS name, falling back to the username."""
     try:
         entry = pwd.getpwuid(os.getuid())
     except (KeyError, OSError) as error:
@@ -59,6 +60,7 @@ class UserManager:
     """Manage local accounts via system services and switch login sessions."""
 
     def __init__(self, uid_min: Optional[int] = None):
+        """Record the minimum UID for human accounts, reading login.defs when unset."""
         self.uid_min = self._read_uid_min() if uid_min is None else uid_min
 
     @staticmethod
@@ -93,6 +95,11 @@ class UserManager:
             raise UserManagerError("The system D-Bus is unavailable; no account was requested.")
 
         def call(path, interface, method, arguments):
+            """Make a blocking Accounts service D-Bus call with interactive authorization.
+
+            Raises UserManagerError on communication failures or error replies
+            and returns the reply arguments otherwise.
+            """
             message = QDBusMessage.createMethodCall(
                 "org.freedesktop.Accounts", path, interface, method,
             )
@@ -131,6 +138,7 @@ class UserManager:
 
     @staticmethod
     def _read_uid_min() -> int:
+        """Read UID_MIN from /etc/login.defs, defaulting to 1000 when unreadable."""
         try:
             for line in Path("/etc/login.defs").read_text(encoding="utf-8").splitlines():
                 fields = line.split("#", 1)[0].split()
@@ -239,6 +247,7 @@ class UserManager:
 
     @staticmethod
     def _run_switch_command(command: List[str]) -> None:
+        """Run a session-switch command, raising UserManagerError on any failure."""
         try:
             result = subprocess.run(
                 command,

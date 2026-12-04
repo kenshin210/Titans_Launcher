@@ -26,6 +26,7 @@ class CredentialCacheDialog(QDialog):
     """Dialog for requesting sudo password with optional caching."""
 
     def __init__(self, parent=None, ttl_minutes: int = 15):
+        """Build the password prompt dialog with a remember-for-TTL checkbox."""
         super().__init__(parent)
         self.setWindowTitle("Authenticate")
         self.setModal(True)
@@ -88,6 +89,7 @@ class SudoCredentialCache:
     """Manages cached sudo credentials with TTL."""
 
     def __init__(self, ttl_minutes: int = 15, default_enabled: bool = False):
+        """Set up in-memory credential state and start the expiry cleanup timer."""
         self.ttl_seconds = ttl_minutes * 60
         self.default_enabled = default_enabled
 

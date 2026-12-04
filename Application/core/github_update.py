@@ -18,7 +18,7 @@ from Application.core.config import PROJECT_ROOT
 from Application.core.file_check import (
     MANIFEST_NAME,
     build_files,
-    check_launcher,
+    check_shell,
     is_build_file_name,
     make_manifest,
 )
@@ -26,7 +26,7 @@ from Application.ui.Settings.AsyncTask import TaskRunnerMixin
 from Application.ui.Settings.DebugLogging import log_error, log_warning
 
 
-GITHUB_REPOSITORY = "kenshin210/Titans_Launcher"
+GITHUB_REPOSITORY = "kenshin210/Titans_Shell"
 UPDATE_CHANNELS = ("Stable", "Beta", "Custom")
 DEFAULT_UPDATE_CHANNEL = "Stable"
 UPDATE_INTERVAL_MS = 6 * 60 * 60 * 1000
@@ -36,28 +36,52 @@ MAX_ARCHIVE_FILE_BYTES = 50_000_000
 MAX_VERSION_BYTES = 64
 RESTART_FREE_FILES = {
     "ArchModuleInstall.sh", "SetupAutostart.sh", "InstallerDialogs.sh",
-    "generate_launcher_manifest.py",
+    "generate_shell_manifest.py",
     "VERSION",
+}
+REQUIRED_BUILD_FILES = {
+    "shell.py",
+    "Application/shell.py",
+    "Application/core/config.py",
+    "Assets/Styles/shell.qss",
 }
 
 
+def _validate_build_files(files):
+    """Reject sources missing essential Shell entry and configuration files."""
+    if not isinstance(files, dict):
+        raise ValueError("Update source has an invalid build file list.")
+    missing = REQUIRED_BUILD_FILES - files.keys()
+    if missing:
+        raise ValueError("Update source is missing required shell files: " + ", ".join(sorted(missing)))
+
+
 def _parse_version(content):
+    """Decode and validate shell VERSION metadata bytes.
+
+    Accepts versions such as "0.01" or "0.01 beta 2" and rejects oversized,
+    non-UTF-8, or malformed content before it is trusted elsewhere.
+    """
     if len(content) > MAX_VERSION_BYTES:
-        raise ValueError("Launcher VERSION metadata is too large.")
+        raise ValueError("Shell VERSION metadata is too large.")
     try:
         version = content.decode("utf-8").strip()
     except UnicodeDecodeError as error:
-        raise ValueError("Launcher VERSION metadata must be UTF-8 text.") from error
+        raise ValueError("Shell VERSION metadata must be UTF-8 text.") from error
     if not re.fullmatch(
         r"[0-9]+\.[0-9]+(?:\.[0-9]+)?(?: (?:alpha|beta|rc)(?: [0-9]+)?)?",
         version,
         re.IGNORECASE,
     ):
-        raise ValueError("Invalid launcher VERSION metadata; expected a version such as 0.01 beta.")
+        raise ValueError("Invalid shell VERSION metadata; expected a version such as 0.01 beta.")
     return version
 
 
 def _version_key(version):
+    """Build a comparable sort key (numbers, stage, stage number) for a shell version.
+
+    Pre-release stages order alpha < beta < rc < final.
+    """
     parts = _parse_version(version.encode("utf-8")).split()
     numbers = tuple(int(part) for part in parts[0].split("."))
     numbers += (0,) * (3 - len(numbers))
@@ -69,6 +93,7 @@ def _version_key(version):
 
 
 def _remote_is_older(remote_version, installed_version):
+    """Return True when both versions are known and GitHub's is older than the installed shell."""
     return (
         remote_version is not None
         and installed_version is not None
@@ -77,11 +102,12 @@ def _remote_is_older(remote_version, installed_version):
 
 
 def _read_url(url, accept, max_bytes):
+    """Download a URL with a size limit, raising if the response exceeds it."""
     request = Request(
         url,
         headers={
             "Accept": accept,
-            "User-Agent": "TitansLauncher",
+            "User-Agent": "TitansShell",
         },
     )
     with urlopen(request, timeout=30) as response:
@@ -92,6 +118,7 @@ def _read_url(url, accept, max_bytes):
 
 
 def _read_json(url):
+    """Fetch a GitHub API URL and return its JSON body, which must be an object."""
     content = _read_url(
         url,
         "application/vnd.github+json",
@@ -104,6 +131,11 @@ def _read_json(url):
 
 
 def validate_custom_source(repository, branch):
+    """Reject unsafe owner/repository names and invalid Git branch names.
+
+    Prevents path traversal and Git ref injection before the values are used
+    in GitHub URLs or git commands.
+    """
     if not isinstance(repository, str) or not re.fullmatch(
         r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?/[A-Za-z0-9_.-]{1,100}",
         repository,
@@ -120,6 +152,12 @@ def validate_custom_source(repository, branch):
 
 
 def fetch_branch_tree(branch, repository=GITHUB_REPOSITORY):
+    """Fetch a branch's shell build files and version from the GitHub API.
+
+    Resolves the branch head, walks the full repository tree, keeps only
+    recognised build files with valid blob hashes, and verifies the VERSION
+    file against its tree hash. Returns the commit sha, message, files and version.
+    """
     validate_custom_source(repository, branch)
     api_url = f"https://api.github.com/repos/{repository}"
     ref = _read_json(f"{api_url}/git/ref/heads/{quote(branch, safe='')}")
@@ -151,13 +189,14 @@ def fetch_branch_tree(branch, repository=GITHUB_REPOSITORY):
         if not is_build_file_name(path):
             continue
         if entry.get("type") != "blob" or entry.get("mode") not in {"100644", "100755"}:
-            raise ValueError(f"Unsupported launcher file type in GitHub tree: {path}")
+            raise ValueError(f"Unsupported shell file type in GitHub tree: {path}")
         file_sha = entry.get("sha")
         if not isinstance(file_sha, str) or not re.fullmatch(r"[0-9a-f]{40}", file_sha):
             raise ValueError(f"GitHub did not return a valid file hash for {path}.")
         files[path] = file_sha
     if not files:
-        raise ValueError(f"GitHub's {branch} branch contains no launcher build files.")
+        raise ValueError(f"GitHub's {branch} branch contains no shell build files.")
+    _validate_build_files(files)
 
     version = None
     if "VERSION" in files:
@@ -180,26 +219,30 @@ def fetch_branch_tree(branch, repository=GITHUB_REPOSITORY):
 
 
 def _git_blob_sha(content):
+    """Compute the Git blob SHA-1 of file content for comparison with GitHub tree hashes."""
     header = f"blob {len(content)}\0".encode("ascii")
     return hashlib.sha1(header + content).hexdigest()
 
 
 def _safe_build_path(name):
+    """Return ``name`` as a relative POSIX path, rejecting traversal and unsupported files."""
     if name == MANIFEST_NAME:
         return PurePosixPath(name)
     if not is_build_file_name(name):
-        raise ValueError(f"Unsafe or unsupported launcher path: {name}")
+        raise ValueError(f"Unsafe or unsupported shell path: {name}")
     path = PurePosixPath(name)
     if path.is_absolute() or ".." in path.parts or "\\" in name:
-        raise ValueError(f"Unsafe launcher path: {name}")
+        raise ValueError(f"Unsafe shell path: {name}")
     return path
 
 
 def _changed_manifest_files(before, after):
+    """List file names whose hashes differ between two shell manifests."""
     return sorted(name for name in set(before) | set(after) if before.get(name) != after.get(name))
 
 
 def _is_sound_asset(name):
+    """Return True for files under Assets/Sounds, which can be reloaded without a restart."""
     return PurePosixPath(name).parts[:2] == ("Assets", "Sounds")
 
 
@@ -208,6 +251,8 @@ class GitHubUpdateService(QObject, TaskRunnerMixin):
     installed = pyqtSignal()
 
     def __init__(self, owner=None, root=PROJECT_ROOT, auto_start=True):
+        """Set up update state, watch the VERSION file, record the runtime
+        manifest, and schedule periodic GitHub update checks."""
         super().__init__(owner if isinstance(owner, QObject) else None)
         self.owner = owner
         self.root = Path(root).resolve()
@@ -228,7 +273,7 @@ class GitHubUpdateService(QObject, TaskRunnerMixin):
             self._runtime_manifest = make_manifest(self.root)
         except OSError as error:
             self._runtime_manifest = None
-            log_warning(f"Could not record launcher files at startup: {error}")
+            log_warning(f"Could not record shell files at startup: {error}")
         self._timer = QTimer(self)
         self._timer.setInterval(UPDATE_INTERVAL_MS)
         self._timer.timeout.connect(self.check)
@@ -237,18 +282,22 @@ class GitHubUpdateService(QObject, TaskRunnerMixin):
             QTimer.singleShot(15_000, self.check)
 
     def _read_installed_version(self):
+        """Read and parse the installed shell's VERSION file, or None if unavailable."""
         try:
             return _parse_version((self.root / "VERSION").read_bytes())
         except (OSError, ValueError) as error:
-            log_warning(f"Installed launcher version is unavailable: {error}")
+            log_warning(f"Installed shell version is unavailable: {error}")
             return None
 
     def _watch_version_file(self):
+        """Add the VERSION file to the file watcher once it exists."""
         path = str(self.root / "VERSION")
         if os.path.isfile(path) and path not in self._version_watcher.files():
             self._version_watcher.addPath(path)
 
     def _refresh_installed_version(self, _path):
+        """React to VERSION file changes by re-reading the installed version
+        and re-evaluating any cached update-check result."""
         self._watch_version_file()
         version = self._read_installed_version()
         if version != self.current_version:
@@ -260,47 +309,54 @@ class GitHubUpdateService(QObject, TaskRunnerMixin):
 
     @property
     def channel(self):
+        """The configured update channel, falling back to Stable when invalid."""
         config = getattr(self.owner, "config", None)
         branch = (
-            config.get("_launcher_update_branch", DEFAULT_UPDATE_CHANNEL)
+            config.get("_shell_update_branch", DEFAULT_UPDATE_CHANNEL)
             if isinstance(config, dict)
             else DEFAULT_UPDATE_CHANNEL
         )
         if branch not in UPDATE_CHANNELS:
-            log_warning(f"Invalid launcher update channel {branch!r}; using Stable.")
+            log_warning(f"Invalid shell update channel {branch!r}; using Stable.")
             return DEFAULT_UPDATE_CHANNEL
         return branch
 
     @property
     def custom_repository(self):
+        """The configured custom GitHub repository (owner/name), or empty."""
         config = getattr(self.owner, "config", None)
-        return config.get("_launcher_custom_repository", "") if isinstance(config, dict) else ""
+        return config.get("_shell_custom_repository", "") if isinstance(config, dict) else ""
 
     @property
     def custom_branch(self):
+        """The configured custom branch name, defaulting to main."""
         config = getattr(self.owner, "config", None)
-        return config.get("_launcher_custom_branch", "main") if isinstance(config, dict) else "main"
+        return config.get("_shell_custom_branch", "main") if isinstance(config, dict) else "main"
 
     @property
     def branch(self):
+        """The Git branch to update from: the channel name, or the custom branch."""
         return self.custom_branch if self.channel == "Custom" else self.channel
 
     @property
     def repository(self):
+        """The GitHub repository to update from: official, or the custom one."""
         return self.custom_repository if self.channel == "Custom" else GITHUB_REPOSITORY
 
     def set_branch(self, branch):
+        """Switch to the Stable or Beta update channel, persist the choice,
+        and start a fresh update check."""
         if branch not in UPDATE_CHANNELS[:2]:
-            raise ValueError(f"Unsupported launcher update channel: {branch}")
+            raise ValueError(f"Unsupported shell update channel: {branch}")
         if self.busy:
-            raise RuntimeError("Wait for the current launcher update task to finish.")
+            raise RuntimeError("Wait for the current shell update task to finish.")
         config = getattr(self.owner, "config", None)
         if not isinstance(config, dict):
-            raise RuntimeError("Launcher update settings are unavailable.")
-        if config.get("_launcher_update_branch", DEFAULT_UPDATE_CHANNEL) == branch:
+            raise RuntimeError("Shell update settings are unavailable.")
+        if config.get("_shell_update_branch", DEFAULT_UPDATE_CHANNEL) == branch:
             return
 
-        config["_launcher_update_branch"] = branch
+        config["_shell_update_branch"] = branch
         save_config = getattr(self.owner, "save_config_file", None)
         if callable(save_config):
             save_config()
@@ -311,21 +367,23 @@ class GitHubUpdateService(QObject, TaskRunnerMixin):
         self.check()
 
     def set_custom_source(self, repository, branch):
+        """Switch to the Custom channel with a validated repository and
+        branch, persist the settings, and start a fresh update check."""
         if self.busy:
-            raise RuntimeError("Wait for the current launcher update task to finish.")
+            raise RuntimeError("Wait for the current shell update task to finish.")
         if not isinstance(repository, str) or not isinstance(branch, str):
             raise ValueError("Enter a public GitHub repository and branch.")
         repository, branch = repository.strip(), branch.strip()
         validate_custom_source(repository, branch)
         config = getattr(self.owner, "config", None)
         if not isinstance(config, dict):
-            raise RuntimeError("Launcher update settings are unavailable.")
+            raise RuntimeError("Shell update settings are unavailable.")
         if (self.channel, self.custom_repository, self.custom_branch) == ("Custom", repository, branch):
             return
         config.update({
-            "_launcher_update_branch": "Custom",
-            "_launcher_custom_repository": repository,
-            "_launcher_custom_branch": branch,
+            "_shell_update_branch": "Custom",
+            "_shell_custom_repository": repository,
+            "_shell_custom_branch": branch,
         })
         save_config = getattr(self.owner, "save_config_file", None)
         if callable(save_config):
@@ -337,6 +395,8 @@ class GitHubUpdateService(QObject, TaskRunnerMixin):
         self.check()
 
     def check(self):
+        """Start an asynchronous GitHub update check for the active source
+        unless one is already running."""
         if self.busy:
             return
         branch, repository, channel = self.branch, self.repository, self.channel
@@ -345,16 +405,21 @@ class GitHubUpdateService(QObject, TaskRunnerMixin):
         except ValueError as error:
             self.available = False
             self.remote_info = None
-            self.status = f"Could not check GitHub for launcher updates: {error}"
+            self.status = f"Could not check GitHub for shell updates: {error}"
             log_warning(self.status)
             self.changed.emit()
             return
         self.busy = True
-        self.status = f"Checking GitHub {repository} branch {branch} for launcher updates..."
+        self.status = f"Checking GitHub {repository} branch {branch} for shell updates..."
         self.changed.emit()
         self.run_async(lambda: self._check_remote(branch, repository, channel), self._complete_check)
 
     def _check_remote(self, branch, repository, channel):
+        """Compare the remote branch tree with local build-file hashes.
+
+        Runs on a worker thread; returns the remote info extended with the
+        changed and removed file lists.
+        """
         remote = fetch_branch_tree(branch, repository)
         local_files = {}
         for name in build_files(self.root):
@@ -369,11 +434,16 @@ class GitHubUpdateService(QObject, TaskRunnerMixin):
                 "removed_files": sorted(set(local_files) - set(remote["files"]))}
 
     def _complete_check(self, result):
+        """Apply an update-check result on the UI thread.
+
+        Marks an update available only when files changed and the remote
+        version is not older; updates the status text and notifies once.
+        """
         self.busy = False
         if isinstance(result, Exception):
             self.available = False
             self.remote_info = None
-            self.status = f"Could not check GitHub for launcher updates: {result}"
+            self.status = f"Could not check GitHub for shell updates: {result}"
             log_warning(self.status)
         else:
             self.remote_info = result
@@ -381,32 +451,37 @@ class GitHubUpdateService(QObject, TaskRunnerMixin):
             self.available = bool(result["changed_files"]) and not older
             if self.available:
                 self.status = (
-                    f"Launcher update available on GitHub {result['repository']} "
+                    f"Shell update available on GitHub {result['repository']} "
                     f"branch {result['branch']} "
                     f"({result['sha'][:7]}; {len(result['changed_files'])} changed files)."
                 )
                 self._notify_available(result["sha"], result["branch"], result["repository"])
             elif older:
                 self.status = (
-                    f"The launcher is up to date; GitHub {result['repository']} branch "
+                    f"The shell is up to date; GitHub {result['repository']} branch "
                     f"{result['branch']} has an older version ({result['version']})."
                 )
             else:
                 self.status = (
-                    f"The launcher is up to date with GitHub {result['repository']} branch {result['branch']}."
+                    f"The shell is up to date with GitHub {result['repository']} branch {result['branch']}."
                 )
         self.changed.emit()
 
     def _notify_available(self, commit_sha, branch, repository):
+        """Show a desktop notification for a newly seen update commit.
+
+        Remembers the notified commit per source in the shell config so the
+        same update is only announced once.
+        """
         config = getattr(self.owner, "config", None)
-        notified = config.get("_github_launcher_update_notified", {}) if isinstance(config, dict) else {}
+        notified = config.get("_github_shell_update_notified", {}) if isinstance(config, dict) else {}
         key = branch if repository == GITHUB_REPOSITORY else f"{repository}/{branch}"
         previous_sha = notified.get(key) if isinstance(notified, dict) else None
         if previous_sha == commit_sha:
             return
 
         if isinstance(config, dict):
-            config["_github_launcher_update_notified"] = {
+            config["_github_shell_update_notified"] = {
                 **(notified if isinstance(notified, dict) else {}),
                 key: commit_sha,
             }
@@ -416,29 +491,30 @@ class GitHubUpdateService(QObject, TaskRunnerMixin):
 
         notify_send = shutil.which("notify-send")
         if notify_send is None:
-            log_warning("Launcher update is available, but notify-send is not installed.")
+            log_warning("Shell update is available, but notify-send is not installed.")
             return
         try:
             subprocess.Popen(
                 [
                     notify_send,
-                    "Titans Launcher update available",
-                    f"GitHub {repository} branch {branch} has a new launcher update ({commit_sha[:7]}).",
+                    "Titans Shell update available",
+                    f"GitHub {repository} branch {branch} has a new shell update ({commit_sha[:7]}).",
                 ],
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
                 start_new_session=True,
             )
         except OSError as error:
-            log_warning(f"Could not show the launcher update notification: {error}")
+            log_warning(f"Could not show the shell update notification: {error}")
 
     def install(self):
+        """Start installing the confirmed available update asynchronously."""
         self._refresh_installed_version(str(self.root / "VERSION"))
         if self.busy or not self.available or self.remote_info is None:
             return
         self.busy = True
         self.installing = True
-        self.status = "Installing the confirmed GitHub launcher update..."
+        self.status = "Installing the confirmed GitHub shell update..."
         self.changed.emit()
         remote_info = self.remote_info
         self.run_async(
@@ -447,10 +523,15 @@ class GitHubUpdateService(QObject, TaskRunnerMixin):
         )
 
     def _complete_install(self, result):
+        """Finish an install on the UI thread and decide whether a restart is needed.
+
+        Compares installed files with the manifest recorded at startup;
+        restart-free files and refreshable sound assets avoid a restart.
+        """
         self.busy = False
         self.installing = False
         if isinstance(result, Exception):
-            self.status = f"Launcher update failed: {result}"
+            self.status = f"Shell update failed: {result}"
             log_error(self.status)
         else:
             self.available = False
@@ -486,26 +567,33 @@ class GitHubUpdateService(QObject, TaskRunnerMixin):
                             log_warning(f"Could not refresh navigation sounds: {error}")
                             self.restart_required = True
             self.status = (
-                f"Launcher update installed from GitHub {result.get('repository', GITHUB_REPOSITORY)} "
+                f"Shell update installed from GitHub {result.get('repository', GITHUB_REPOSITORY)} "
                 f"branch {result['branch']} "
                 f"({result['sha'][:7]}). "
-                + ("Restart Titans Launcher to apply it." if self.restart_required
-                   else "Update complete; no launcher restart is needed.")
+                + ("Restart Titans Shell to apply it." if self.restart_required
+                   else "Update complete; no shell restart is needed.")
             )
         self.changed.emit()
         if not isinstance(result, Exception) and self.restart_required:
             self.installed.emit()
 
     def _install_remote(self, remote_info):
+        """Install the update on a worker thread via Git or archive download.
+
+        Refuses to downgrade, then picks a Git fast-forward for checkouts or
+        a verified archive replacement otherwise.
+        """
         if not self.root.is_dir():
-            raise RuntimeError(f"Launcher installation directory does not exist: {self.root}")
+            raise RuntimeError(f"Shell installation directory does not exist: {self.root}")
+        _validate_build_files(remote_info.get("files"))
         if _remote_is_older(remote_info.get("version"), self._read_installed_version()):
-            raise RuntimeError("The selected source has an older launcher version. Check again before installing.")
+            raise RuntimeError("The selected source has an older shell version. Check again before installing.")
         if (self.root / ".git").exists():
             return self._update_git_checkout(remote_info)
         return self._update_archive(remote_info)
 
     def _run_git(self, *args):
+        """Run a git command in the shell root without prompts, raising on failure."""
         result = subprocess.run(
             ["git", "-C", str(self.root), *args],
             capture_output=True,
@@ -520,6 +608,12 @@ class GitHubUpdateService(QObject, TaskRunnerMixin):
         return result.stdout.strip()
 
     def _update_git_checkout(self, remote_info):
+        """Update a Git checkout of the shell to the checked commit.
+
+        Requires a clean working tree, fetches and fast-forwards (or detaches
+        for custom sources), rewrites the manifest atomically, and verifies
+        the shell files afterwards.
+        """
         if self._run_git("status", "--porcelain", "--untracked-files=normal"):
             raise RuntimeError(
                 "This Git checkout has local changes. Preserve them and update it manually."
@@ -549,7 +643,7 @@ class GitHubUpdateService(QObject, TaskRunnerMixin):
             mode="w",
             encoding="utf-8",
             dir=self.root,
-            prefix=".launcher-manifest-",
+            prefix=".shell-manifest-",
             suffix=".tmp",
             delete=False,
         ) as manifest_file:
@@ -560,10 +654,10 @@ class GitHubUpdateService(QObject, TaskRunnerMixin):
             os.replace(temporary_manifest, manifest_path)
         finally:
             temporary_manifest.unlink(missing_ok=True)
-        errors, _ = check_launcher(self.root)
+        errors, _ = check_shell(self.root)
         if errors:
             raise RuntimeError(
-                "The GitHub update completed, but launcher verification failed: "
+                "The GitHub update completed, but shell verification failed: "
                 + "; ".join(errors[:5])
             )
         return {
@@ -576,14 +670,20 @@ class GitHubUpdateService(QObject, TaskRunnerMixin):
         }
 
     def _update_archive(self, remote_info):
+        """Update a non-Git shell installation from a GitHub zip archive.
+
+        Downloads the commit archive, verifies every file hash and size,
+        stages the new files, backs up existing ones, and swaps them in with
+        a rollback if installation or verification fails.
+        """
         repository = remote_info.get("repository", GITHUB_REPOSITORY)
         validate_custom_source(repository, remote_info["branch"])
         if not re.fullmatch(r"[0-9a-f]{40}", remote_info["sha"]):
             raise ValueError("Invalid GitHub commit hash.")
-        errors, _ = check_launcher(self.root)
+        errors, _ = check_shell(self.root)
         if errors:
             raise RuntimeError(
-                "The installed launcher has local file-check errors. Resolve them before "
+                "The installed shell has local file-check errors. Resolve them before "
                 "updating: "
                 + "; ".join(errors[:5])
             )
@@ -621,7 +721,7 @@ class GitHubUpdateService(QObject, TaskRunnerMixin):
                     raise ValueError(f"GitHub archive file is too large: {name}")
                 total_size += info.file_size
                 if total_size > MAX_ARCHIVE_BYTES:
-                    raise ValueError("GitHub archive contains too much launcher data.")
+                    raise ValueError("GitHub archive contains too much shell data.")
                 content = archive.read(info)
                 if _git_blob_sha(content) != expected_sha:
                     raise ValueError(f"GitHub archive hash mismatch for {name}.")
@@ -650,7 +750,7 @@ class GitHubUpdateService(QObject, TaskRunnerMixin):
 
             old_manifest = json.loads((self.root / MANIFEST_NAME).read_text(encoding="utf-8"))
             if not isinstance(old_manifest, dict):
-                raise ValueError("The installed launcher manifest is invalid.")
+                raise ValueError("The installed shell manifest is invalid.")
             old_names = set(old_manifest)
             for name in old_names:
                 _safe_build_path(name)
@@ -678,10 +778,10 @@ class GitHubUpdateService(QObject, TaskRunnerMixin):
                 os.replace(staged_manifest, self.root / MANIFEST_NAME)
                 for name in old_names - set(remote_files):
                     (self.root / _safe_build_path(name)).unlink(missing_ok=True)
-                errors, _ = check_launcher(self.root)
+                errors, _ = check_shell(self.root)
                 if errors:
                     raise RuntimeError(
-                        "Updated launcher failed verification: " + "; ".join(errors[:5])
+                        "Updated shell failed verification: " + "; ".join(errors[:5])
                     )
             except Exception as error:
                 rollback_errors = []

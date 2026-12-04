@@ -1,5 +1,5 @@
 """
-Audio Manager for Titans Launcher - Phase 2 System Integration.
+Audio Manager for Titans Shell - Phase 2 System Integration.
 
 Manages audio input/output, device switching, volume control, and audio
 configuration without requiring command-line access.
@@ -38,6 +38,7 @@ class AudioDevice:
     available_profiles: List[str] = None
     
     def __post_init__(self):
+        """Default the available profiles to stereo when none are supplied."""
         if self.available_profiles is None:
             self.available_profiles = ["stereo"]
 

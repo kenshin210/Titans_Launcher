@@ -21,9 +21,15 @@ from Application.ui.Settings.DebugLogging import log_info
 class AccessibilitySettingsWidget(QWidget):
     """Configure visual accessibility preferences."""
 
-    def __init__(self, launcher):
+    def __init__(self, shell):
+        """Build the accessibility controls and bind them to the shell config.
+
+        Creates checkboxes for contrast, motion, and the Control Centre
+        button, plus combos for focus, text size, and color-vision accents,
+        each wired to save immediately on change.
+        """
         super().__init__()
-        self.launcher = launcher
+        self.shell = shell
         layout = QVBoxLayout(self)
         layout.setContentsMargins(24, 24, 24, 24)
         layout.setSpacing(16)
@@ -36,31 +42,31 @@ class AccessibilitySettingsWidget(QWidget):
         layout.addWidget(description)
 
         self.contrast_checkbox = QCheckBox("High-contrast interface")
-        self.contrast_checkbox.setChecked(launcher.config.get("_high_contrast", False))
+        self.contrast_checkbox.setChecked(shell.config.get("_high_contrast", False))
         layout.addWidget(self.contrast_checkbox)
 
         self.reduce_motion_checkbox = QCheckBox("Reduce motion and disable transitions")
-        self.reduce_motion_checkbox.setChecked(launcher.config.get("_reduce_motion", False))
+        self.reduce_motion_checkbox.setChecked(shell.config.get("_reduce_motion", False))
         layout.addWidget(self.reduce_motion_checkbox)
 
         self.control_centre_checkbox = QCheckBox(
             "Show the Control Centre button on the main screen"
         )
         self.control_centre_checkbox.setChecked(
-            launcher.config.get("_show_control_centre_button", False)
+            shell.config.get("_show_control_centre_button", False)
         )
         layout.addWidget(self.control_centre_checkbox)
 
         form = QFormLayout()
         self.focus_combo = QComboBox()
         self.focus_combo.addItems(FOCUS_MODES)
-        self.focus_combo.setCurrentText(focus_indicator_mode(launcher.config))
+        self.focus_combo.setCurrentText(focus_indicator_mode(shell.config))
         form.addRow("Focus indicator:", self.focus_combo)
 
         self.text_scale_combo = QComboBox()
         for percent in TEXT_SCALES:
             self.text_scale_combo.addItem(f"{percent}%", percent)
-        index = self.text_scale_combo.findData(text_scale_percent(launcher.config))
+        index = self.text_scale_combo.findData(text_scale_percent(shell.config))
         self.text_scale_combo.setCurrentIndex(max(index, 0))
         form.addRow("Interface text size:", self.text_scale_combo)
 
@@ -68,7 +74,7 @@ class AccessibilitySettingsWidget(QWidget):
         self.palette_combo.addItems(
             ["Standard", "Colorblind Blue", "Colorblind Orange", "Colorblind Purple"]
         )
-        current_theme = launcher.config.get("_theme", "Crimson Red")
+        current_theme = shell.config.get("_theme", "Crimson Red")
         self.palette_combo.setCurrentText(
             current_theme if current_theme in (
                 "Colorblind Blue", "Colorblind Orange", "Colorblind Purple"
@@ -82,7 +88,7 @@ class AccessibilitySettingsWidget(QWidget):
         layout.addLayout(form)
         layout.addStretch()
 
-        accent = getattr(launcher, "get_theme_color", lambda: "#DC143C")()
+        accent = getattr(shell, "get_theme_color", lambda: "#DC143C")()
         self.setStyleSheet(
             f"""
             QCheckBox {{ spacing: 12px; padding: 6px 0; }}
@@ -108,25 +114,30 @@ class AccessibilitySettingsWidget(QWidget):
         self.text_scale_combo.currentIndexChanged.connect(self.save_preferences)
 
     def save_preferences(self, *_args):
+        """Write every accessibility choice into the shell config and apply it.
+
+        Translates the widget states into config keys, swaps the theme when a
+        colorblind accent is picked, saves to disk, and refreshes the shell UI.
+        """
         mode = self.focus_combo.currentText()
-        self.launcher.config["_focus_indicator"] = mode
-        self.launcher.config["_show_focus_indicators"] = mode != "Off"
-        self.launcher.config["_high_contrast"] = self.contrast_checkbox.isChecked()
+        self.shell.config["_focus_indicator"] = mode
+        self.shell.config["_show_focus_indicators"] = mode != "Off"
+        self.shell.config["_high_contrast"] = self.contrast_checkbox.isChecked()
         percent = self.text_scale_combo.currentData()
-        self.launcher.config["_text_scale"] = percent
-        self.launcher.config["_large_text"] = percent > 100
-        self.launcher.config["_reduce_motion"] = self.reduce_motion_checkbox.isChecked()
-        self.launcher.config["_show_control_centre_button"] = (
+        self.shell.config["_text_scale"] = percent
+        self.shell.config["_large_text"] = percent > 100
+        self.shell.config["_reduce_motion"] = self.reduce_motion_checkbox.isChecked()
+        self.shell.config["_show_control_centre_button"] = (
             self.control_centre_checkbox.isChecked()
         )
         palette = self.palette_combo.currentText()
         if palette == "Standard":
-            current = self.launcher.config.get("_theme", "Crimson Red")
+            current = self.shell.config.get("_theme", "Crimson Red")
             if current.startswith("Colorblind "):
-                self.launcher.config["_theme"] = "Crimson Red"
+                self.shell.config["_theme"] = "Crimson Red"
         else:
-            self.launcher.config["_theme"] = palette
-        self.launcher.save_config_file()
-        self.launcher.apply_accessibility_settings()
-        self.launcher.refresh_applications_view()
+            self.shell.config["_theme"] = palette
+        self.shell.save_config_file()
+        self.shell.apply_accessibility_settings()
+        self.shell.refresh_applications_view()
         log_info("Saved accessibility preferences")

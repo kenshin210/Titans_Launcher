@@ -88,6 +88,7 @@ class GlobalShortcutListener(QThread):
     shortcut_activated = pyqtSignal()
 
     def __init__(self, sequence, parent=None):
+        """Store the initial shortcut sequence and set up thread-safe state."""
         super().__init__(parent)
         self._stop_event = threading.Event()
         self._sequence_lock = threading.Lock()
@@ -95,18 +96,27 @@ class GlobalShortcutListener(QThread):
         self._sequence_version = 0
 
     def set_shortcut(self, sequence):
+        """Replace the watched shortcut; the listener thread picks it up via the version bump."""
         with self._sequence_lock:
             self._sequence = sequence
             self._sequence_version += 1
 
     def stop(self):
+        """Signal the listener thread to exit its monitoring loop."""
         self._stop_event.set()
 
     def _sequence_snapshot(self):
+        """Return the current shortcut version and sequence under the lock."""
         with self._sequence_lock:
             return self._sequence_version, self._sequence
 
     def run(self):
+        """Monitor keyboard input devices and emit when the configured chord is pressed.
+
+        Rescans /dev/input for keyboards about once a second, tracks only the
+        chord's key codes across devices, and emits shortcut_activated when
+        the pressed keys exactly match the configured combination.
+        """
         try:
             import evdev
         except ImportError as error:
@@ -125,6 +135,7 @@ class GlobalShortcutListener(QThread):
         warned_access = False
 
         def close_device(path):
+            """Close and forget a monitored input device along with its pressed keys."""
             device = devices.pop(path, None)
             pressed_by_device.pop(path, None)
             if device is not None:

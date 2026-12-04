@@ -1,4 +1,4 @@
-"""Accessibility preference helpers shared by the launcher and settings pages."""
+"""Accessibility preference helpers shared by the shell and settings pages."""
 
 TEXT_SCALES = (100, 110, 125, 150, 175, 200)
 FOCUS_OFF, FOCUS_SUBTLE, FOCUS_STANDARD, FOCUS_BOLD = "Off", "Subtle", "Standard", "Bold"

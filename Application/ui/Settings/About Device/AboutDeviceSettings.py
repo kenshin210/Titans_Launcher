@@ -27,14 +27,22 @@ try:
     style_device_form = device_styles.style_device_form
 except (ImportError, AttributeError):
     def create_device_page_title(text):
+        """Fallback that returns a plain QLabel when DeviceStyles cannot be imported."""
         return QLabel(text)
     def style_device_page(_page, _layout):
+        """Fallback that applies no page styling when DeviceStyles cannot be imported."""
         return None
     def style_device_form(_form):
+        """Fallback that applies no form styling when DeviceStyles cannot be imported."""
         return None
 
 
 def get_distribution_version():
+    """Return a human-readable Linux distribution name/version.
+
+    Parses key=value pairs from /etc/os-release, preferring PRETTY_NAME,
+    then VERSION_ID, and falls back to "Unknown" on read or parse errors.
+    """
     release_file = Path("/etc/os-release")
     try:
         release_data = {}
@@ -51,6 +59,7 @@ def get_distribution_version():
 
 
 def _format_bytes(value):
+    """Format a byte count into a human-readable string using binary units (B..TiB)."""
     amount = float(value)
     for unit in ("B", "KiB", "MiB", "GiB", "TiB"):
         if amount < 1024 or unit == "TiB":
@@ -60,6 +69,11 @@ def _format_bytes(value):
 
 
 def get_cpu_name():
+    """Return the CPU model name from /proc/cpuinfo.
+
+    Checks "model name", "hardware", and "model" fields (skipping numeric
+    "model" IDs), falling back to platform information when unavailable.
+    """
     try:
         for line in Path("/proc/cpuinfo").read_text(encoding="utf-8").splitlines():
             key, separator, value = line.partition(":")
@@ -77,6 +91,7 @@ def get_cpu_name():
 
 
 def get_memory_size():
+    """Return total system memory read from the MemTotal line in /proc/meminfo."""
     try:
         for line in Path("/proc/meminfo").read_text(encoding="utf-8").splitlines():
             if line.startswith("MemTotal:"):
@@ -88,6 +103,11 @@ def get_memory_size():
 
 
 def get_graphics_from_sysfs():
+    """Describe graphics devices from /sys/class/drm as an lspci-free fallback.
+
+    Reads each card's uevent data to map PCI vendor IDs to vendor names and
+    combines vendor, driver, and PCI ID into a comma-separated description.
+    """
     vendor_names = {
         "1002": "AMD",
         "10de": "NVIDIA",
@@ -120,6 +140,11 @@ def get_graphics_from_sysfs():
 
 
 def get_gpu_name():
+    """Return the names of installed graphics devices.
+
+    Prefers parsing `lspci -mm` output for VGA/3D/display controllers and
+    falls back to sysfs detection when lspci is unavailable.
+    """
     lspci = shutil.which("lspci")
     if not lspci:
         return get_graphics_from_sysfs() or "Unknown"
@@ -142,6 +167,7 @@ def get_gpu_name():
 
 
 def get_root_storage():
+    """Return used/total disk space and usage percentage for the root filesystem."""
     try:
         usage = shutil.disk_usage("/")
         used_percent = usage.used / usage.total * 100 if usage.total else 0
@@ -155,6 +181,11 @@ def get_root_storage():
 
 
 def get_device_serial_number():
+    """Return the hardware serial number of this device.
+
+    Tries DMI product/board serials first, then the device-tree serial
+    number, filtering out placeholder values such as "to be filled by o.e.m.".
+    """
     serial_paths = (
         Path("/sys/class/dmi/id/product_serial"),
         Path("/sys/class/dmi/id/board_serial"),
@@ -177,6 +208,7 @@ def get_device_serial_number():
 
 
 def get_mac_addresses():
+    """Return "interface: MAC" pairs for all non-loopback network interfaces in sysfs."""
     addresses = []
     for address_path in sorted(Path("/sys/class/net").glob("*/address")):
         interface = address_path.parent.name
@@ -193,6 +225,7 @@ def get_mac_addresses():
 
 
 def get_bluetooth_address():
+    """Return the addresses of Bluetooth adapters read from /sys/class/bluetooth."""
     addresses = []
     for address_path in sorted(Path("/sys/class/bluetooth").glob("hci*/address")):
         try:
@@ -206,6 +239,7 @@ def get_bluetooth_address():
 
 
 def get_system_uptime():
+    """Return system uptime from /proc/uptime formatted as days, hours, and minutes."""
     try:
         uptime_seconds = int(float(Path("/proc/uptime").read_text(encoding="utf-8").split()[0]))
     except (OSError, ValueError, IndexError) as error:
@@ -226,14 +260,16 @@ def get_system_uptime():
 
 
 class AboutDeviceWidget(QWidget):
-    def __init__(self, launcher=None, parent=None):
+    def __init__(self, shell=None, parent=None):
+        """Build the About Device settings page with tabs for device details,
+        specifications, system updates, file checks, and storage overview."""
         super().__init__(parent)
-        self.launcher = launcher
+        self.shell = shell
         self.setStyleSheet("color: white;")
 
         root_layout = QVBoxLayout(self)
         self.tabs = QTabWidget()
-        theme_color = launcher.get_theme_color() if launcher and hasattr(launcher, "get_theme_color") else "#DC143C"
+        theme_color = shell.get_theme_color() if shell and hasattr(shell, "get_theme_color") else "#DC143C"
         self.tabs.setStyleSheet(tab_widget_stylesheet(theme_color))
         root_layout.addWidget(self.tabs)
 
@@ -287,20 +323,21 @@ class AboutDeviceWidget(QWidget):
         self.tabs.addTab(self.specifications_page, "Device Specifications")
         add_settings_tab(
             self.tabs, "System Update", "about_system_update",
-            lambda: SystemUpdateWidget(launcher),
+            lambda: SystemUpdateWidget(shell),
         )
         update_page = self.tabs.widget(self.tabs.count() - 1)
         add_settings_tab(
             self.tabs, "File Check", "about_file_check",
-            lambda: FileCheckWidget(launcher, update_page),
+            lambda: FileCheckWidget(shell, update_page),
         )
         add_settings_tab(
             self.tabs, "Storage", "about_storage",
-            lambda: StorageOverviewWidget(launcher),
+            lambda: StorageOverviewWidget(shell),
         )
         self.tabs.currentChanged.connect(self.update_specifications)
 
     def update_specifications(self, index):
+        """Refresh hardware specification labels when the specifications tab becomes active."""
         if self.tabs.widget(index) is not self.specifications_page:
             return
         self.specification_values["CPU:"].setText(get_cpu_name())
@@ -313,6 +350,11 @@ class AboutDeviceWidget(QWidget):
         self.specification_values["Uptime:"].setText(get_system_uptime())
 
     def save_device_name(self):
+        """Validate the entered hostname and apply it via hostnamectl.
+
+        Enforces RFC-style hostname label rules, escalates with pkexec when
+        available, and reports success or failure through message boxes.
+        """
         hostname = self.hostname_input.text().strip().lower()
         labels = hostname.split(".")
         if (

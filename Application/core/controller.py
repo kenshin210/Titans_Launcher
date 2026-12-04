@@ -22,6 +22,11 @@ except ImportError:
 
 @contextmanager
 def _background_joystick_events():
+    """Temporarily allow SDL joystick events while the shell window is unfocused.
+
+    Sets SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS for the duration of the context
+    and restores the previous environment value afterwards.
+    """
     name = "SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS"
     previous = os.environ.get(name)
     os.environ[name] = "1"
@@ -36,9 +41,15 @@ def _background_joystick_events():
 
 class AxisRepeater:
     def __init__(self):
+        """Track held analogue axes so direction input can auto-repeat."""
         self.active_axes = {}
 
     def update(self, instance_id, axis, value, now):
+        """Convert an axis motion into a direction input past the 0.5 deadzone.
+
+        Returns the new axis input name when the direction changes, schedules
+        the first repeat 0.35s later, and clears the axis when it recentres.
+        """
         key = (instance_id, axis)
         if value <= -0.5:
             axis_input = f"axis:{axis}:negative"
@@ -55,6 +66,7 @@ class AxisRepeater:
         return None
 
     def due(self, now):
+        """Return held-axis inputs whose repeat time has arrived and reschedule them."""
         inputs = []
         for key, (axis_input, next_repeat) in self.active_axes.items():
             if now >= next_repeat:
@@ -63,11 +75,13 @@ class AxisRepeater:
         return inputs
 
     def remove(self, instance_id):
+        """Forget held axes belonging to a disconnected controller."""
         for key in list(self.active_axes):
             if key[0] == instance_id:
                 del self.active_axes[key]
 
     def clear(self):
+        """Forget all held axes, for example after a joystick subsystem reset."""
         self.active_axes.clear()
 
 
@@ -85,21 +99,30 @@ class PygameControllerThread(QThread):
     browser_pointer_error = pyqtSignal(str)
 
     def __init__(self, parent=None):
+        """Prepare the polling thread's stop flag and browser pointer toggle."""
         super().__init__(parent)
         self._stop_event = threading.Event()
         self._browser_pointer_enabled = threading.Event()
 
     def set_browser_pointer_enabled(self, enabled):
+        """Toggle emission of browser_pointer samples for mouse control."""
         if enabled:
             self._browser_pointer_enabled.set()
         else:
             self._browser_pointer_enabled.clear()
 
     def stop(self):
+        """Ask the polling loop to exit so the thread can finish."""
         self._stop_event.set()
         self.requestInterruption()
 
     def run(self):
+        """Poll pygame for controller events and emit them as Qt signals.
+
+        Detects hot-plugged controllers, maps buttons/hats/axes to shell
+        inputs, drives axis auto-repeat and the browser mouse pointer, and
+        recovers the joystick subsystem after polling errors.
+        """
         if not PYGAME_AVAILABLE or pygame is None:
             log_warning("pygame-ce module not available. Gamepad input disabled.")
             self.initialized.emit()
@@ -122,6 +145,7 @@ class PygameControllerThread(QThread):
         initialized = False
 
         def emit_input(input_name, is_x=False):
+            """Emit a controller input on both the mapped and raw signals."""
             self.controller_input.emit(input_name, is_x)
             self.raw_input.emit(input_name)
 
@@ -241,9 +265,16 @@ class ControllerShortcut:
     """Reserve guide while held; replay it unless a keyboard shortcut was used."""
 
     def __init__(self):
+        """Track which controllers currently hold the guide button."""
         self.held_guide = {}
 
     def button(self, instance_id, button, pressed, mapping):
+        """Filter a button event through the guide-button shortcut logic.
+
+        Returns (inputs_to_emit, activate_shortcut): holding guide and
+        pressing X/B triggers the keyboard shortcut once; releasing an unused
+        guide replays it as a normal button input.
+        """
         guide, x, b = mapping if mapping else (None, None, None)
         if button == guide:
             if pressed:
@@ -259,6 +290,7 @@ class ControllerShortcut:
         return ([f"button:{button}"] if pressed else []), False
 
     def remove(self, instance_id):
+        """Forget the guide state of a disconnected controller."""
         self.held_guide.pop(instance_id, None)
 
 
@@ -266,12 +298,18 @@ class BrowserPointerPoller:
     """Read SDL-mapped axes, which are independent of raw joystick axis numbers."""
 
     def __init__(self, pygame_module, controller_module):
+        """Store the pygame modules and start with no opened SDL controllers."""
         self.pygame = pygame_module
         self.controller_module = controller_module
         self.controllers = {}
         self.unsupported = set()
 
     def sync(self):
+        """Open SDL controllers for new joysticks and drop disconnected ones.
+
+        Joysticks without an SDL gamepad mapping are remembered as
+        unsupported so the warning is only logged once.
+        """
         connected = set()
         for index in range(self.pygame.joystick.get_count()):
             joystick = self.pygame.joystick.Joystick(index)
@@ -291,6 +329,11 @@ class BrowserPointerPoller:
         self.unsupported.intersection_update(connected)
 
     def button_mapping(self, instance_id):
+        """Return the raw button numbers for (guide, x, b) from the SDL mapping.
+
+        Entries that are not plain button bindings become None; returns None
+        entirely when neither X nor B maps to a usable button.
+        """
         controller = self.controllers.get(instance_id)
         if controller is None or not controller.attached():
             return None
@@ -301,6 +344,8 @@ class BrowserPointerPoller:
         return buttons if any(button is not None for button in buttons[1:]) else None
 
     def sample(self):
+        """Combine every controller's right stick and triggers into one clamped
+        (x, y, left, right) tuple for the browser mouse pointer."""
         self.sync()
         x = y = left = right = 0.0
         for controller in self.controllers.values():
@@ -313,12 +358,19 @@ class BrowserPointerPoller:
         return tuple(max(-1.0, min(1.0, value)) for value in (x, y, left, right))
 
     def close(self):
+        """Release every opened SDL controller."""
         for controller in self.controllers.values():
             controller.quit()
         self.controllers.clear()
 
 
 def load_controller_bindings(profile_name):
+    """Load a controller profile and return an input-name -> action mapping.
+
+    Creates the profile with default bindings when missing, repairs invalid
+    JSON by backing it up and resetting to defaults, and keeps the default
+    axis inputs for directions when a profile only lists a single input.
+    """
     profile_path = CONTROLLER_INPUTS_DIR / Path(profile_name).name
     bindings = DEFAULT_CONTROLLER_BINDINGS
     try:
@@ -384,4 +436,5 @@ def load_controller_bindings(profile_name):
 
 
 def map_raw_input(input_name, controller_bindings):
+    """Translate a raw controller input name into its bound shell action."""
     return controller_bindings.get(input_name)

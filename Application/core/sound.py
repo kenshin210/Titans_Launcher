@@ -21,6 +21,7 @@ MIN_INTERVAL_SECONDS = 0.04
 
 
 def resolve_sound_path(config):
+    """Resolve the configured navigation sound to a file path, or None when unset."""
     choice = config.get("_nav_sound_choice", "Tick")
     if choice == CUSTOM_CHOICE:
         custom = str(config.get("_nav_sound_custom_path", "")).strip()
@@ -32,6 +33,7 @@ class NavigationSoundPlayer:
     """Plays the tile-to-tile navigation sound using pygame's mixer."""
 
     def __init__(self, config):
+        """Keep a reference to the shell config and start with an empty sound cache."""
         self.config = config
         self._sounds = {}
         self._mixer_failed = False
@@ -39,6 +41,7 @@ class NavigationSoundPlayer:
         self._last_played = 0.0
 
     def _ensure_mixer(self):
+        """Lazily initialize pygame's mixer; remember failures so we warn only once."""
         if pygame is None or self._mixer_failed:
             return False
         try:
@@ -51,6 +54,7 @@ class NavigationSoundPlayer:
             return False
 
     def _load(self, path):
+        """Load and cache a sound file; failures are cached as None and warned once."""
         key = str(path)
         if key in self._sounds:
             return self._sounds[key]

@@ -1,4 +1,4 @@
-"""Settings for the launcher-local screensaver."""
+"""Settings for the shell-local screensaver."""
 
 from pathlib import Path
 
@@ -13,9 +13,13 @@ from Application.ui.Settings.DebugLogging import log_warning
 
 
 class ScreensaverSettingsWidget(QWidget):
-    def __init__(self, launcher):
+    def __init__(self, shell):
+        """Build the screensaver settings: enable checkbox, idle and rotation
+        timings, a media list with add/remove, and a save button, all seeded
+        from the shell config.
+        """
         super().__init__()
-        self.launcher = launcher
+        self.shell = shell
         layout = QVBoxLayout(self)
         title = QLabel("Screensaver")
         title.setStyleSheet("font-size: 24px; font-weight: bold;")
@@ -24,7 +28,7 @@ class ScreensaverSettingsWidget(QWidget):
         description.setWordWrap(True)
         layout.addWidget(description)
         self.enabled = QCheckBox("Enable screensaver")
-        self.enabled.setChecked(launcher.config.get("_screensaver_enabled", False))
+        self.enabled.setChecked(shell.config.get("_screensaver_enabled", False))
         layout.addWidget(self.enabled)
         self.idle = QSpinBox()
         self.idle.setRange(10, 86400)
@@ -39,7 +43,7 @@ class ScreensaverSettingsWidget(QWidget):
         form.addRow("Change media every:", self.rotation)
         layout.addLayout(form)
         self.items = QListWidget()
-        items = launcher.config.get("_screensaver_items", [])
+        items = shell.config.get("_screensaver_items", [])
         if isinstance(items, list):
             self.items.addItems([item for item in items if isinstance(item, str)])
         layout.addWidget(self.items, stretch=1)
@@ -57,13 +61,15 @@ class ScreensaverSettingsWidget(QWidget):
         layout.addLayout(buttons)
 
     def _seconds(self, key, default, minimum, maximum):
-        value = self.launcher.config.get(key, default)
+        """Return a validated integer seconds setting, falling back to the default."""
+        value = self.shell.config.get(key, default)
         if not isinstance(value, int) or isinstance(value, bool) or not minimum <= value <= maximum:
             log_warning(f"Invalid screensaver setting {key}; using {default}.")
             return default
         return value
 
     def add_item(self):
+        """Pick an image or video file and append it to the media list if new."""
         path, _ = ControllerFileDialog.get_open_file_name(
             self, "Select Screensaver Media", str(Path.home()),
             "Images and videos (*.png *.jpg *.jpeg *.bmp *.webp *.gif *.mp4 *.mkv *.webm *.avi *.mov);;All Files (*)",
@@ -72,11 +78,15 @@ class ScreensaverSettingsWidget(QWidget):
             self.items.addItem(path)
 
     def remove_item(self):
+        """Remove the currently selected entry from the media list."""
         row = self.items.currentRow()
         if row >= 0:
             self.items.takeItem(row)
 
     def save(self):
+        """Validate that the listed files exist and at least one is present when
+        enabled, then persist the screensaver settings and reset the idle timer.
+        """
         items = [self.items.item(index).text() for index in range(self.items.count())]
         missing = [path for path in items if not Path(path).is_file()]
         if missing:
@@ -85,12 +95,12 @@ class ScreensaverSettingsWidget(QWidget):
         if self.enabled.isChecked() and not items:
             QMessageBox.warning(self, "Screensaver", "Add at least one image or video first.")
             return
-        self.launcher.config.update({
+        self.shell.config.update({
             "_screensaver_enabled": self.enabled.isChecked(),
             "_screensaver_idle_seconds": self.idle.value(),
             "_screensaver_rotation_seconds": self.rotation.value(),
             "_screensaver_items": items,
         })
-        self.launcher.save_config_file()
-        self.launcher.screensaver.activity()
+        self.shell.save_config_file()
+        self.shell.screensaver.activity()
         QMessageBox.information(self, "Screensaver", "Screensaver settings saved.")

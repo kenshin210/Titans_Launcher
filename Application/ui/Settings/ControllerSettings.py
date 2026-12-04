@@ -28,9 +28,13 @@ DEFAULT_BINDINGS = {
 
 
 class ControllerSettingsWidget(QWidget):
-    def __init__(self, launcher):
+    def __init__(self, shell):
+        """Build the Controller settings page: cursor-sensitivity slider, onscreen
+        keyboard appearance options, controller profile selector and per-action
+        binding rows, then load the available profiles.
+        """
         super().__init__()
-        self.launcher = launcher
+        self.shell = shell
         self.setObjectName("controllerSettingsCard")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setStyleSheet("""
@@ -80,7 +84,7 @@ class ControllerSettingsWidget(QWidget):
         self.preference_save_timer.setInterval(300)
         self.preference_save_timer.timeout.connect(self._save_controller_preferences)
 
-        config = getattr(self.launcher, "config", {})
+        config = getattr(self.shell, "config", {})
         try:
             sensitivity = int(config.get("_browser_cursor_sensitivity", 18))
         except (TypeError, ValueError):
@@ -212,13 +216,15 @@ class ControllerSettingsWidget(QWidget):
         self.refresh_profiles()
 
     def _cursor_sensitivity_changed(self, value):
+        """Update the sensitivity label, store the value and schedule a config save."""
         self.cursor_sensitivity_label.setText(str(value))
-        config = getattr(self.launcher, "config", None)
+        config = getattr(self.shell, "config", None)
         if isinstance(config, dict):
             config["_browser_cursor_sensitivity"] = value
             self.preference_save_timer.start()
 
     def choose_keyboard_background(self):
+        """Open a color dialog for the keyboard background and save the choice."""
         color = QColorDialog.getColor(
             QColor(self.keyboard_background_color), self, "Keyboard Background"
         )
@@ -226,16 +232,18 @@ class ControllerSettingsWidget(QWidget):
             return
         self.keyboard_background_color = color.name()
         self._refresh_keyboard_background_swatch()
-        config = getattr(self.launcher, "config", None)
+        config = getattr(self.shell, "config", None)
         if isinstance(config, dict):
             config["_keyboard_background_color"] = self.keyboard_background_color
             self.preference_save_timer.start()
 
     def _refresh_keyboard_background_swatch(self):
+        """Repaint the background swatch with the current keyboard background color."""
         self._set_color_swatch(self.keyboard_background_swatch, self.keyboard_background_color)
 
     @staticmethod
     def _set_color_swatch(swatch, value):
+        """Paint a swatch label with the given color and a contrasting text color."""
         color = QColor(value)
         text_color = "#111111" if color.lightness() > 128 else "#FFFFFF"
         swatch.setStyleSheet(
@@ -244,7 +252,8 @@ class ControllerSettingsWidget(QWidget):
         )
 
     def _choose_keyboard_color(self, key, default, swatch):
-        config = self.launcher.config
+        """Open a color dialog for a keyboard color config key and update its swatch."""
+        config = self.shell.config
         color = QColorDialog.getColor(_keyboard_color(config, key, default), self, "Keyboard Color")
         if color.isValid():
             config[key] = color.name()
@@ -252,12 +261,14 @@ class ControllerSettingsWidget(QWidget):
             self.preference_save_timer.start()
 
     def _keyboard_opacity_changed(self, value):
+        """Update the opacity label, store the value and schedule a config save."""
         self.keyboard_opacity_label.setText(f"{value}%")
-        self.launcher.config["_keyboard_background_opacity"] = value
+        self.shell.config["_keyboard_background_opacity"] = value
         self.preference_save_timer.start()
 
     def _refresh_keyboard_image_label(self):
-        path = self.launcher.config.get("_keyboard_background_image", "")
+        """Show the current keyboard background image filename, or a placeholder."""
+        path = self.shell.config.get("_keyboard_background_image", "")
         if not isinstance(path, str):
             self.keyboard_image_label.setText("Invalid image setting")
             self.keyboard_image_label.setToolTip("Choose an image or remove the invalid setting.")
@@ -266,6 +277,9 @@ class ControllerSettingsWidget(QWidget):
         self.keyboard_image_label.setToolTip(path)
 
     def choose_keyboard_image(self):
+        """Pick a keyboard background image file, validate it loads as a pixmap,
+        then store it in the config and schedule a save.
+        """
         path, _ = ControllerFileDialog.get_open_file_name(
             self, "Select Keyboard Background", str(Path.home()),
             "Images (*.png *.jpg *.jpeg *.bmp *.webp);;All Files (*)",
@@ -275,21 +289,27 @@ class ControllerSettingsWidget(QWidget):
         if QPixmap(path).isNull():
             QMessageBox.warning(self, "Invalid image", "Could not read the selected image.")
             return
-        self.launcher.config["_keyboard_background_image"] = path
+        self.shell.config["_keyboard_background_image"] = path
         self._refresh_keyboard_image_label()
         self.preference_save_timer.start()
 
     def clear_keyboard_image(self):
-        self.launcher.config["_keyboard_background_image"] = ""
+        """Remove the keyboard background image setting and schedule a config save."""
+        self.shell.config["_keyboard_background_image"] = ""
         self._refresh_keyboard_image_label()
         self.preference_save_timer.start()
 
     def _save_controller_preferences(self):
-        save_config = getattr(self.launcher, "save_config_file", None)
+        """Persist the shell config, debounced via the preference save timer."""
+        save_config = getattr(self.shell, "save_config_file", None)
         if callable(save_config):
             save_config()
 
     def refresh_profiles(self, selected_name=None):
+        """Rebuild the profile dropdown from the controller inputs directory,
+        creating a default Xbox profile if none exist, then reselect the
+        preferred (or given) profile and load it.
+        """
         INPUTS_DIR.mkdir(parents=True, exist_ok=True)
         self.profile_combo.blockSignals(True)
         self.profile_combo.clear()
@@ -308,7 +328,7 @@ class ControllerSettingsWidget(QWidget):
                 pass
             self.profile_combo.addItem(label, str(path))
 
-        preferred = selected_name or self.launcher.config.get("_controller_profile", "Xbox Controller.json")
+        preferred = selected_name or self.shell.config.get("_controller_profile", "Xbox Controller.json")
         index = next((i for i in range(self.profile_combo.count())
                       if Path(self.profile_combo.itemData(i)).name == Path(preferred).name), 0)
         self.profile_combo.setCurrentIndex(index)
@@ -316,6 +336,10 @@ class ControllerSettingsWidget(QWidget):
         self.load_selected_profile()
 
     def load_selected_profile(self, _index=None):
+        """Load the selected profile JSON from disk, normalising its bindings
+        (coercing strings to lists, restoring default axis inputs for the
+        d-pad directions and dropping invalid entries) before updating labels.
+        """
         self.stop_capture()
         profile_path = self.profile_combo.currentData()
         if not profile_path:
@@ -358,20 +382,25 @@ class ControllerSettingsWidget(QWidget):
         self.update_binding_labels()
 
     def update_binding_labels(self):
+        """Show each action's bound inputs, or "Not assigned" when empty."""
         for action, label in self.binding_labels.items():
             bindings = self.profile_data.get("bindings", {}).get(action, [])
             label.setText(" | ".join(bindings) if bindings else "Not assigned")
 
     def capture_binding(self, action):
+        """Begin capturing the next controller input for the given action by
+        connecting to the controller thread's raw input signal; pressing the
+        button again cancels an in-progress capture.
+        """
         if self._capture_slot:
             self.stop_capture()
             return
-        controller_thread = getattr(self.launcher, "controller_thread", None)
+        controller_thread = getattr(self.shell, "controller_thread", None)
         if controller_thread is None:
             QMessageBox.warning(self, "Controller unavailable", "Install pygame-ce and connect a controller before binding inputs.")
             return
 
-        self.launcher.controller_capture_active = True
+        self.shell.controller_capture_active = True
         self.bind_buttons[action].setText("Cancel")
 
         self._capture_action = action
@@ -381,6 +410,7 @@ class ControllerSettingsWidget(QWidget):
 
     @pyqtSlot(str)
     def handle_captured_input(self, input_name):
+        """Append the captured input to the action being bound, then stop capturing."""
         if self._capture_action is None:
             return
         bindings = self.profile_data["bindings"].setdefault(self._capture_action, [])
@@ -390,12 +420,16 @@ class ControllerSettingsWidget(QWidget):
         self.update_binding_labels()
 
     def clear_bindings(self, action):
+        """Remove all bound inputs for the given action."""
         self.profile_data["bindings"][action] = []
         self.update_binding_labels()
 
     def stop_capture(self):
+        """Disconnect from the controller thread, clear capture state and reset
+        the bind buttons and status label.
+        """
         if self._capture_slot:
-            controller_thread = getattr(self.launcher, "controller_thread", None)
+            controller_thread = getattr(self.shell, "controller_thread", None)
             if controller_thread:
                 try:
                     controller_thread.raw_input.disconnect(self._capture_slot)
@@ -403,12 +437,15 @@ class ControllerSettingsWidget(QWidget):
                     pass
             self._capture_slot = None
         self._capture_action = None
-        self.launcher.controller_capture_active = False
+        self.shell.controller_capture_active = False
         for button in self.bind_buttons.values():
             button.setText("Bind")
         self.status_label.setText("")
 
     def add_profile(self):
+        """Prompt for a profile name via the onscreen keyboard, then create a new
+        profile file with default bindings and select it.
+        """
         name, accepted = OnScreenKeyboard.get_text(self, "Add Controller Profile - enter a profile name")
         if not accepted or not name.strip():
             return
@@ -424,6 +461,9 @@ class ControllerSettingsWidget(QWidget):
         self.refresh_profiles(profile_path.name)
 
     def save_profile(self):
+        """Write the edited profile to disk, mark it as the active controller
+        profile in the shell config and reload it in the running shell.
+        """
         profile_path = self.profile_combo.currentData()
         if not profile_path:
             return
@@ -431,9 +471,9 @@ class ControllerSettingsWidget(QWidget):
             with open(profile_path, "w", encoding="utf-8") as profile_file:
                 json.dump(self.profile_data, profile_file, indent=4)
                 profile_file.write("\n")
-            self.launcher.config["_controller_profile"] = Path(profile_path).name
-            self.launcher.save_config_file()
-            self.launcher.reload_controller_profile()
+            self.shell.config["_controller_profile"] = Path(profile_path).name
+            self.shell.save_config_file()
+            self.shell.reload_controller_profile()
             QMessageBox.information(self, "Saved", "Controller profile saved.")
         except OSError as error:
             QMessageBox.critical(self, "Save failed", f"Could not save controller profile: {error}")

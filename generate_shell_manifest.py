@@ -1,4 +1,4 @@
-"""Generate the launcher checksum manifest when preparing a release."""
+"""Generate the shell checksum manifest when preparing a release."""
 import json
 
 from Application.core.config import PROJECT_ROOT

@@ -14,6 +14,7 @@ class WiFiIcon(QWidget):
     """Renders WiFi signal strength bars icon."""
 
     def __init__(self, parent=None):
+        """Create the fixed-size WiFi glyph in a disconnected, zero-signal state."""
         super().__init__(parent)
         self.setFixedSize(32, 20)
         self.signal_strength = 0  # 0-100
@@ -26,6 +27,8 @@ class WiFiIcon(QWidget):
         self.update()
 
     def paintEvent(self, _event):
+        """Draw an X when disconnected, otherwise four signal bars with 1-4
+        highlighted by strength and colored from red (weak) to green (excellent)."""
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
 
@@ -65,6 +68,8 @@ class WiFiIndicator(QWidget):
     connection_changed = pyqtSignal(str, int)  # SSID, signal_strength
 
     def __init__(self, config, parent=None):
+        """Lay out the WiFi icon, SSID label, and signal-percent label, then
+        start the 5-second refresh timer and fetch the initial status."""
         super().__init__(parent)
         self.config = config
         self.current_ssid = "Not Connected"

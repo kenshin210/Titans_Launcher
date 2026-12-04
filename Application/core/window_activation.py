@@ -15,6 +15,7 @@ logger = logging.getLogger(__name__)
 
 
 def _qdbus_executable():
+    """Find the first available qdbus executable, preferring Qt6 variants."""
     return next(
         (
             executable
@@ -30,6 +31,11 @@ class WindowActivationManager:
 
     @staticmethod
     def fullscreen_available() -> Tuple[bool, str]:
+        """Check whether the KWin Wayland fullscreen backend can be used.
+
+        Requires a Wayland session, a qdbus executable, and a responsive
+        KWin scripting interface; returns (available, explanation).
+        """
         if (
             os.environ.get("XDG_SESSION_TYPE", "").lower() != "wayland"
             and not os.environ.get("WAYLAND_DISPLAY")
@@ -51,6 +57,7 @@ class WindowActivationManager:
         return True, "KWin fullscreen backend is available."
 
     def fullscreen(self, pid: int) -> Tuple[bool, str]:
+        """Put the window owned by the given process into fullscreen via KWin."""
         if isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0:
             return False, "Invalid process identifier"
         available, message = self.fullscreen_available()
@@ -59,6 +66,11 @@ class WindowActivationManager:
         return self._activate_with_kwin(pid, fullscreen=True)
 
     def activate(self, pid: int) -> Tuple[bool, str]:
+        """Bring the window owned by the given process to the foreground.
+
+        Tries wmctrl first (X11/XWayland) and falls back to KWin scripting
+        on Wayland sessions, combining error details when both fail.
+        """
         if isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0:
             return False, "Invalid process identifier"
 
@@ -90,6 +102,7 @@ class WindowActivationManager:
 
     @staticmethod
     def _activate_with_wmctrl(wmctrl: str, pid: int) -> Tuple[bool, str]:
+        """Find the process's window in wmctrl's listing and activate it by window id."""
         try:
             windows = subprocess.run(
                 [wmctrl, "-lp"],
@@ -128,6 +141,12 @@ class WindowActivationManager:
 
     @staticmethod
     def _activate_with_kwin(pid: int, fullscreen: bool = False) -> Tuple[bool, str]:
+        """Activate or fullscreen a window on KWin Wayland via a temporary script.
+
+        Writes a KWin JavaScript that matches the window by PID, loads and
+        runs it over D-Bus, waits for the fullscreen script to self-unload
+        as its completion signal, and always cleans up the script afterwards.
+        """
         qdbus = _qdbus_executable()
         if qdbus is None:
             return False, "KWin Wayland activation requires a qdbus executable"

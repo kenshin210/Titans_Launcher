@@ -1,4 +1,4 @@
-"""Centralized privilege escalation management for Titans Launcher.
+"""Centralized privilege escalation management for Titans Shell.
 
 Handles:
 - Detection of available privilege escalation methods (polkit, sudo)
@@ -39,17 +39,17 @@ PRIVILEGE_OPERATIONS = {
 
 
 class PolkitPolicy:
-    """Manages polkit authorization policies for Titans Launcher."""
+    """Manages polkit authorization policies for Titans Shell."""
 
-    POLICY_NAME = "org.titans.launcher"
+    POLICY_NAME = "org.titans.shell"
     POLICY_DIR = Path("/etc/polkit-1/rules.d")
-    POLICY_FILE = POLICY_DIR / "99-titans-launcher.rules"
+    POLICY_FILE = POLICY_DIR / "99-titans-shell.rules"
 
-    POLICY_CONTENT = '''// Titans Launcher privilege escalation policy
-// Allows Titans Launcher to perform system operations without repeated password prompts
+    POLICY_CONTENT = '''// Titans Shell privilege escalation policy
+// Allows Titans Shell to perform system operations without repeated password prompts
 
 polkit.addRule(function(action, subject) {
-    if (action.id.indexOf("org.titans.launcher.") == 0) {
+    if (action.id.indexOf("org.titans.shell.") == 0) {
         if (subject.isInGroup("wheel") || subject.isInGroup("sudo")) {
             return polkit.Result.YES;
         }
@@ -57,7 +57,7 @@ polkit.addRule(function(action, subject) {
 });
 
 polkit.addRule(function(action, subject) {
-    if (action.id.indexOf("org.titans.launcher.") == 0) {
+    if (action.id.indexOf("org.titans.shell.") == 0) {
         if (subject.user == "root") {
             return polkit.Result.YES;
         }
@@ -96,6 +96,7 @@ class PrivilegeManager:
     """Centralized privilege escalation for system operations."""
 
     def __init__(self, audit_log=None):
+        """Detect elevation tools, determine the user's role, and open an audited session."""
         self.pkexec = shutil.which("pkexec")
         self.sudo = shutil.which("sudo")
         self.polkit_available = self.pkexec is not None
@@ -115,7 +116,7 @@ class PrivilegeManager:
 
     @staticmethod
     def _current_os_role() -> str:
-        """Map the current Unix account to the launcher's advisory RBAC roles."""
+        """Map the current Unix account to the shell's advisory RBAC roles."""
         if os.geteuid() == 0:
             return "administrator"
 
@@ -132,10 +133,12 @@ class PrivilegeManager:
 
     @staticmethod
     def _role_allows(role: str, minimum_role: str) -> bool:
+        """Return True when the role's rank meets or exceeds the required minimum."""
         role_rank = {"operator": 1, "administrator": 2}
         return role_rank.get(role, 0) >= role_rank[minimum_role]
 
     def _append_audit_event(self, operation_id, operation, status, **fields):
+        """Record a privilege event with session context; return False when it cannot persist."""
         try:
             self.audit_log.append({
                 "session_id": self.session_id,

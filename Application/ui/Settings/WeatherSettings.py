@@ -11,12 +11,13 @@ from Application.ui.Settings.DebugLogging import log_info
 class WeatherSettingsWidget(QWidget):
     """Weather location settings, shared by the Basic and Advanced menus."""
 
-    def __init__(self, parent_launcher):
+    def __init__(self, parent_shell):
+        """Build the weather location card with city, country, and unit inputs."""
         super().__init__()
-        self.launcher = parent_launcher
+        self.shell = parent_shell
         theme_color = (
-            self.launcher.get_theme_color()
-            if hasattr(self.launcher, "get_theme_color") else "#DC143C"
+            self.shell.get_theme_color()
+            if hasattr(self.shell, "get_theme_color") else "#DC143C"
         )
 
         outer_layout = QVBoxLayout(self)
@@ -51,16 +52,16 @@ class WeatherSettingsWidget(QWidget):
             "background-color: rgba(40, 40, 40, 200); color: white; padding: 10px; "
             "border-radius: 6px; font-size: 14px; border: 1px solid rgba(255, 255, 255, 25);"
         )
-        self.city_input = QLineEdit(self.launcher.config.get("_weather_city", ""))
+        self.city_input = QLineEdit(self.shell.config.get("_weather_city", ""))
         self.city_input.setPlaceholderText("e.g. Auckland")
         self.city_input.setStyleSheet(input_style)
-        self.country_input = QLineEdit(self.launcher.config.get("_weather_country", ""))
+        self.country_input = QLineEdit(self.shell.config.get("_weather_country", ""))
         self.country_input.setPlaceholderText("e.g. New Zealand")
         self.country_input.setStyleSheet(input_style)
         self.unit_combo = QComboBox()
         self.unit_combo.addItems(["Celsius", "Fahrenheit"])
         self.unit_combo.setCurrentText(
-            self.launcher.config.get("_weather_temperature_unit", "Celsius")
+            self.shell.config.get("_weather_temperature_unit", "Celsius")
         )
         self.unit_combo.setStyleSheet(input_style)
         form.addRow(QLabel("City:"), self.city_input)
@@ -78,6 +79,12 @@ class WeatherSettingsWidget(QWidget):
         layout.addStretch()
 
     def save_weather_location(self):
+        """Validate and save the weather location, then refresh the forecast.
+
+        Requires city and country to be set together (or both blank), stores
+        them with the temperature unit in the shell config, and triggers a
+        weather refresh so the overview page updates.
+        """
         city = self.city_input.text().strip()
         country = self.country_input.text().strip()
         if bool(city) != bool(country):
@@ -88,11 +95,11 @@ class WeatherSettingsWidget(QWidget):
             )
             return
 
-        self.launcher.config["_weather_city"] = city
-        self.launcher.config["_weather_country"] = country
-        self.launcher.config["_weather_temperature_unit"] = self.unit_combo.currentText()
-        self.launcher.save_config_file()
-        self.launcher.refresh_weather()
+        self.shell.config["_weather_city"] = city
+        self.shell.config["_weather_country"] = country
+        self.shell.config["_weather_temperature_unit"] = self.unit_combo.currentText()
+        self.shell.save_config_file()
+        self.shell.refresh_weather()
         log_info(f"Settings: Updated weather location to '{city}, {country}'")
         QMessageBox.information(
             self,

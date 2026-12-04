@@ -1,4 +1,4 @@
-"""Temporary, launcher-owned Wi-Fi onboarding hotspot."""
+"""Temporary, shell-owned Wi-Fi onboarding hotspot."""
 
 import asyncio
 import ipaddress
@@ -30,6 +30,8 @@ class PhoneWifiError(RuntimeError):
 
 
 def _validate_credentials(ssid, password):
+    """Reject Wi-Fi names and passwords that are empty, oversized, contain
+    control characters, or are not a valid WPA passphrase or 64-digit hex key."""
     if not ssid or len(ssid.encode("utf-8")) > 32 or any(c in ssid for c in "\x00\r\n"):
         raise ValueError("Enter a network name of 1 to 32 UTF-8 bytes.")
     if any(c in password for c in "\x00\r\n") or len(password.encode("utf-8")) > 64:
@@ -45,6 +47,8 @@ class SetupServer(socketserver.ThreadingMixIn, HTTPServer):
     block_on_close = False
 
     def __init__(self, address, token, network):
+        """Create the setup web server bound to the hotspot address with a
+        secret URL token and the hotspot network used to filter clients."""
         self.token = token
         self.network = network
         self.credentials = None
@@ -55,12 +59,14 @@ class SetupServer(socketserver.ThreadingMixIn, HTTPServer):
         self.timeout = 0.5
 
     def verify_request(self, request, client_address):
+        """Only accept connections from clients on the hotspot network."""
         try:
             return ipaddress.ip_address(client_address[0]) in self.network
         except ValueError:
             return False
 
     def process_request(self, request, client_address):
+        """Drop the connection when all concurrent request slots are in use."""
         if not self.request_slots.acquire(blocking=False):
             self.shutdown_request(request)
             return
@@ -71,12 +77,14 @@ class SetupServer(socketserver.ThreadingMixIn, HTTPServer):
             raise
 
     def process_request_thread(self, request, client_address):
+        """Handle the request on its worker thread and release the slot afterwards."""
         try:
             super().process_request_thread(request, client_address)
         finally:
             self.request_slots.release()
 
     def server_close(self):
+        """Mark the server closed so late requests are refused, then shut down."""
         with self.lock:
             self.closed = True
         super().server_close()
@@ -84,9 +92,11 @@ class SetupServer(socketserver.ThreadingMixIn, HTTPServer):
 
 class SetupHandler(BaseHTTPRequestHandler):
     def log_message(self, _format, *args):
+        """Silence the default HTTP request logging."""
         pass
 
     def setup(self):
+        """Apply a socket timeout and arm a timer that kills slow requests."""
         super().setup()
         self.connection.settimeout(3)
         self.request_deadline = threading.Timer(5, self._expire_connection)
@@ -94,16 +104,19 @@ class SetupHandler(BaseHTTPRequestHandler):
         self.request_deadline.start()
 
     def _expire_connection(self):
+        """Forcibly shut down a connection that exceeded the request deadline."""
         try:
             self.connection.shutdown(socket.SHUT_RDWR)
         except OSError:
             pass
 
     def finish(self):
+        """Cancel the request deadline timer before finishing the request."""
         self.request_deadline.cancel()
         super().finish()
 
     def _respond(self, status, content):
+        """Send an HTML response with strict security and no-cache headers."""
         data = content.encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -116,6 +129,8 @@ class SetupHandler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def _authorized(self):
+        """Check the secret token path and Host header while the server still
+        awaits credentials and is not closed."""
         host, port = self.server.server_address
         with self.server.lock:
             return (
@@ -126,6 +141,7 @@ class SetupHandler(BaseHTTPRequestHandler):
             )
 
     def do_GET(self):
+        """Serve the Wi-Fi credential form to an authorized phone."""
         if not self._authorized():
             self.send_error(404)
             return
@@ -139,6 +155,12 @@ class SetupHandler(BaseHTTPRequestHandler):
         ))
 
     def do_POST(self):
+        """Accept the submitted Wi-Fi credentials exactly once.
+
+        Enforces same-origin form posts, a bounded urlencoded body with only
+        ssid/password fields, and credential validation before storing them
+        on the server for the setup flow.
+        """
         host, port = self.server.server_address
         if not self._authorized() or self.headers.get("Origin") != f"http://{host}:{port}":
             self.send_error(403)
@@ -169,6 +191,8 @@ class SetupHandler(BaseHTTPRequestHandler):
 
 class PhoneWifiSetup:
     def __init__(self, interface, nmcli, cancel, ready):
+        """Prepare a one-shot setup session with random hotspot credentials,
+        a secret page token, and callbacks for cancellation and readiness."""
         self.interface = interface
         self.nmcli = nmcli
         self.cancel = cancel
@@ -179,6 +203,8 @@ class PhoneWifiSetup:
         self.connection_id = str(uuid.uuid4())
 
     async def _call(self, path, interface, member, signature="", body=None, timeout=30):
+        """Invoke a NetworkManager D-Bus method, raising PhoneWifiError on
+        timeouts or error replies."""
         try:
             reply = await asyncio.wait_for(self.bus.call(Message(
                 destination=SERVICE, path=path, interface=interface, member=member,
@@ -192,10 +218,13 @@ class PhoneWifiSetup:
         return reply.body
 
     async def _property(self, path, interface, name):
+        """Read a single D-Bus property value from NetworkManager."""
         result = await self._call(path, PROPERTIES, "Get", "ss", [interface, name])
         return result[0].value
 
     async def _wait_for_hotspot(self, device):
+        """Poll the device until the hotspot is active with a private IPv4
+        address, returning it; None on cancel, error on failure or timeout."""
         deadline = time.monotonic() + 40
         while time.monotonic() < deadline and not self.cancel.is_set():
             state = await self._property(device, DEVICE, "State")
@@ -217,6 +246,13 @@ class PhoneWifiSetup:
         raise PhoneWifiError("Timed out waiting for the hotspot.")
 
     async def run(self):
+        """Run the full phone Wi-Fi onboarding flow; True when connected.
+
+        Starts a WPA2 hotspot under a NetworkManager checkpoint, serves the
+        setup page until credentials arrive or time runs out, rolls the
+        network back, then connects to the supplied Wi-Fi via nmcli. The
+        checkpoint is rolled back on any failure or cancellation.
+        """
         self.bus = await MessageBus(bus_type=BusType.SYSTEM).connect()
         checkpoint = None
         try:

@@ -5,9 +5,10 @@ from Application.ui.Settings.DebugLogging import log_info
 
 
 class ControlCentreShortcutWidget(QWidget):
-    def __init__(self, launcher):
+    def __init__(self, shell):
+        """Build the Control Centre shortcut editor bound to the given shell."""
         super().__init__()
-        self.launcher = launcher
+        self.shell = shell
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -27,7 +28,7 @@ class ControlCentreShortcutWidget(QWidget):
 
         form = QFormLayout()
         self.shortcut_edit = QKeySequenceEdit(
-            QKeySequence(launcher.config.get("_control_centre_shortcut", "Ctrl+Shift+Space"))
+            QKeySequence(shell.config.get("_control_centre_shortcut", "Ctrl+Shift+Space"))
         )
         self.shortcut_edit.setMaximumSequenceLength(1)
         form.addRow("Keyboard shortcut:", self.shortcut_edit)
@@ -36,8 +37,9 @@ class ControlCentreShortcutWidget(QWidget):
         self.shortcut_edit.keySequenceChanged.connect(self.save_shortcut)
 
     def save_shortcut(self, sequence):
+        """Persist the chosen key sequence and re-register the global shortcut."""
         shortcut = sequence.toString(QKeySequence.SequenceFormat.PortableText)
-        self.launcher.config["_control_centre_shortcut"] = shortcut
-        self.launcher.save_config_file()
-        self.launcher.update_control_centre_shortcut(shortcut)
+        self.shell.config["_control_centre_shortcut"] = shortcut
+        self.shell.save_config_file()
+        self.shell.update_control_centre_shortcut(shortcut)
         log_info(f"Updated Control Centre shortcut: {shortcut or 'disabled'}")

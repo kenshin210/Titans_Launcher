@@ -10,11 +10,12 @@ from Application.ui.Settings.DebugLogging import log_info, log_warning
 
 
 class UninstallAppsWidget(QWidget, TaskRunnerMixin):
-    def __init__(self, launcher):
+    def __init__(self, shell):
+        """Build the Uninstall Apps page: filter box, status label, package list and action buttons."""
         super().__init__()
-        self.launcher = launcher
+        self.shell = shell
         self.setObjectName("soundDisplaySettings")
-        self.setStyleSheet(load_stylesheet(theme_color=launcher.get_theme_color()))
+        self.setStyleSheet(load_stylesheet(theme_color=shell.get_theme_color()))
         self._apps = []
         self._busy = False
         self._loaded = False
@@ -29,7 +30,7 @@ class UninstallAppsWidget(QWidget, TaskRunnerMixin):
 
         description = QLabel(
             "Remove apps you installed on this device. The operating system, kernel, boot loader, "
-            "drivers, desktop, networking and the launcher's own requirements are hidden and cannot be removed."
+            "drivers, desktop, networking and the shell's own requirements are hidden and cannot be removed."
         )
         description.setObjectName("soundDisplayDescription")
         description.setWordWrap(True)
@@ -76,16 +77,19 @@ class UninstallAppsWidget(QWidget, TaskRunnerMixin):
         layout.addWidget(card, stretch=1)
 
     def showEvent(self, event):
+        """Load the removable packages the first time the page is shown."""
         super().showEvent(event)
         if not self._loaded:
             self._loaded = True
             self.refresh()
 
     def refresh(self, note=""):
+        """Read the removable packages asynchronously and report how many system packages stay protected."""
         self.status.setText(f"{note}Reading installed apps...")
         self.refresh_button.setEnabled(False)
 
         def done(result):
+            """Show the removable apps, or the error when the package list could not be read."""
             self.refresh_button.setEnabled(True)
             if isinstance(result, Exception):
                 log_warning("Uninstall Apps: could not read installed packages.", details=str(result))
@@ -100,6 +104,7 @@ class UninstallAppsWidget(QWidget, TaskRunnerMixin):
         self.run_async(removable_packages, done)
 
     def apply_filter(self):
+        """Show only removable apps whose name or description matches the filter text."""
         needle = self.filter_input.text().strip().lower()
         self.list_widget.clear()
         for app in self._apps:
@@ -114,6 +119,9 @@ class UninstallAppsWidget(QWidget, TaskRunnerMixin):
             self.list_widget.addItem(item)
 
     def uninstall_selected(self):
+        """Plan the removal of the selected package, confirm the full set of
+        affected packages with the user, then run the removal asynchronously.
+        """
         item = self.list_widget.currentItem()
         if item is None or self._busy:
             return
@@ -123,6 +131,7 @@ class UninstallAppsWidget(QWidget, TaskRunnerMixin):
         self.status.setText(f"Checking what removing {name} would affect...")
 
         def check_done(result):
+            """Confirm the planned package set with the user and start the removal."""
             if isinstance(result, Exception):
                 self._finish(f"Could not check {name}: {result}")
                 return
@@ -137,7 +146,7 @@ class UninstallAppsWidget(QWidget, TaskRunnerMixin):
             dialog = ThemedMessageBox(
                 self.window(), title="Uninstall App",
                 message="Remove: " + ", ".join(planned) + "?",
-                theme_color=self.launcher.get_theme_color(),
+                theme_color=self.shell.get_theme_color(),
             )
             if dialog.exec() != dialog.DialogCode.Accepted:
                 self._finish("")
@@ -145,6 +154,7 @@ class UninstallAppsWidget(QWidget, TaskRunnerMixin):
             self.status.setText(f"Removing {name}...")
 
             def remove_done(outcome):
+                """Report the removal outcome and refresh the list on success."""
                 if isinstance(outcome, Exception) or outcome.returncode != 0:
                     message = str(outcome) if isinstance(outcome, Exception) else command_error(outcome)
                     log_warning(f"Uninstall Apps: failed to remove {name}.", details=message)
@@ -159,6 +169,7 @@ class UninstallAppsWidget(QWidget, TaskRunnerMixin):
         self.run_async(lambda: plan_removal(name), check_done)
 
     def _finish(self, message):
+        """Clear the busy state, re-enable the button and show the closing message."""
         self._busy = False
         self.remove_button.setEnabled(True)
         if message:

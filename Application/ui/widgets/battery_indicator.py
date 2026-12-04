@@ -11,6 +11,7 @@ REFRESH_INTERVAL_MS = 60_000
 
 class BatteryIcon(QWidget):
     def __init__(self, parent=None):
+        """Create the fixed-size battery glyph with no reading yet (unknown state)."""
         super().__init__(parent)
         self.setFixedSize(40, 20)
         self.percent = None
@@ -18,12 +19,14 @@ class BatteryIcon(QWidget):
         self.available = False
 
     def set_state(self, percent, charging, available):
+        """Store the latest battery percent/charging/availability and repaint the icon."""
         self.percent = percent
         self.charging = charging
         self.available = available
         self.update()
 
     def _fill_color(self):
+        """Fill color for the charge bar: grey when unknown, red/amber/green by charge level."""
         if not self.available or self.percent is None:
             return QColor(130, 130, 130)
         if self.percent <= 15:
@@ -33,6 +36,8 @@ class BatteryIcon(QWidget):
         return QColor("#43A047")
 
     def paintEvent(self, _event):
+        """Draw the battery outline and terminal, a proportional charge bar in
+        the level color when a reading is available, and a lightning bolt when charging."""
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         outline = QColor(230, 230, 230) if self.available else QColor(120, 120, 120)
@@ -63,6 +68,8 @@ class BatteryIndicator(QWidget, TaskRunnerMixin):
     """Home-screen controller battery readout shown beside the power button."""
 
     def __init__(self, config, parent=None):
+        """Lay out the device-name label, battery icon, and percent readout,
+        then load the configured device and start periodic refreshes."""
         super().__init__(parent)
         self.config = config
         self._busy = False
@@ -97,6 +104,9 @@ class BatteryIndicator(QWidget, TaskRunnerMixin):
         self.reload()
 
     def reload(self):
+        """Re-read the configured battery device from the shell config, reset
+        the display if the device address changed, update the name label and
+        tooltip, then (re)start the refresh timer and fetch a fresh reading."""
         address = self.config.get("_battery_device_address", "")
         if address != self._address:
             self._address = address
@@ -112,12 +122,18 @@ class BatteryIndicator(QWidget, TaskRunnerMixin):
         self.refresh()
 
     def refresh(self):
+        """Asynchronously read the battery level of the configured device (or
+        the Xbox controller when none is set), guarding against overlapping
+        reads with a busy flag."""
         address = self.config.get("_battery_device_address", "")
         if self._busy:
             return
         self._busy = True
 
         def done(result):
+            """Handle the async battery read: re-query if the configured device
+            changed mid-read, show the unknown state on errors or missing data,
+            otherwise display the validated percent and charging state."""
             self._busy = False
             if address != self.config.get("_battery_device_address", ""):
                 self.refresh()
@@ -139,6 +155,7 @@ class BatteryIndicator(QWidget, TaskRunnerMixin):
         self.run_async(lambda: read_battery(address) if address else read_xbox_battery(), done)
 
     def _show_state(self, percent, charging, available):
+        """Push the battery state to the icon and percent label, showing "--" when unavailable."""
         self.icon.set_state(percent, charging, available)
         self.percent_label.setText(f"{percent}%" if available else "--")
         self.percent_label.setToolTip("" if available else "Controller battery level unavailable")

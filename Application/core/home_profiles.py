@@ -4,6 +4,7 @@ from Application.ui.Settings.DebugLogging import log_warning
 
 
 def application_names(config):
+    """List the application entry names in the shell config (non-underscore dict values)."""
     return [name for name, value in config.items() if not name.startswith("_") and isinstance(value, dict)]
 
 
@@ -53,6 +54,11 @@ def ordered_home_applications(config, names=None):
 
 
 def home_application_pages(config):
+    """Split the visible home-screen applications into pages.
+
+    Uses the configured page size when paging is enabled, falling back to 6
+    when the size is invalid, and returns at least one (possibly empty) page.
+    """
     names = ordered_home_applications(config)
     if not config.get("_home_pages_enabled", True):
         return [names]

@@ -12,9 +12,13 @@ from Application.ui.Settings.DebugLogging import log_warning
 
 
 class StartupScreenSettingsWidget(QWidget):
-    def __init__(self, launcher):
+    def __init__(self, shell):
+        """Build the startup screen editor: image picker, background color,
+        loading text and image fit controls, validating config values and
+        falling back to defaults when invalid.
+        """
         super().__init__()
-        self.launcher = launcher
+        self.shell = shell
         self.setObjectName("settingsCard")
         self.setStyleSheet("""
             QWidget#settingsCard {
@@ -33,7 +37,7 @@ class StartupScreenSettingsWidget(QWidget):
         description.setWordWrap(True)
         layout.addWidget(description)
 
-        config = launcher.config
+        config = shell.config
         path = config.get("_startup_image_path", "")
         if not isinstance(path, str):
             log_warning("Invalid startup image path; using an empty path.")
@@ -89,6 +93,7 @@ class StartupScreenSettingsWidget(QWidget):
         layout.addStretch()
 
     def choose_image(self):
+        """Pick a startup image or GIF and put its path in the text field."""
         path, _ = ControllerFileDialog.get_open_file_name(
             self, "Select Startup Image", str(Path.home()),
             "Images (*.gif *.png *.jpg *.jpeg *.bmp *.webp);;All Files (*)",
@@ -97,27 +102,32 @@ class StartupScreenSettingsWidget(QWidget):
             self.image_path.setText(path)
 
     def choose_color(self):
+        """Open a color dialog for the startup background and update the swatch."""
         color = QColorDialog.getColor(self.background_color, self, "Startup Background")
         if color.isValid():
             self.background_color = color
             self._refresh_swatch()
 
     def _refresh_swatch(self):
+        """Repaint the swatch with the chosen startup background color."""
         self.color_swatch.setStyleSheet(
             f"background-color: {self.background_color.name()}; "
             "border: 1px solid rgba(255, 255, 255, 80); border-radius: 4px;"
         )
 
     def save(self):
+        """Validate the chosen image loads, then persist the startup screen
+        settings for the next shell start.
+        """
         path = self.image_path.text().strip()
         if path and QImageReader(path).read().isNull():
             QMessageBox.warning(self, "Invalid image", "Could not read the selected startup image.")
             return
-        self.launcher.config.update({
+        self.shell.config.update({
             "_startup_image_path": path,
             "_startup_background_color": self.background_color.name(),
             "_startup_loading_text": self.loading_text.text(),
             "_startup_image_fit": self.image_fit.currentText(),
         })
-        self.launcher.save_config_file()
+        self.shell.save_config_file()
         QMessageBox.information(self, "Startup Screen", "Saved. The startup screen changes on the next launch.")

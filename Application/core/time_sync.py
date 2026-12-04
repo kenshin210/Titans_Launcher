@@ -9,12 +9,18 @@ except ImportError:  # no tz database on this system
     ZoneInfo = None
 
     def available_timezones():
+        """Fallback that reports no IANA time zones when zoneinfo is unavailable."""
         return set()
 
 from Application.ui.Settings.DebugLogging import log_info, log_warning
 
 
 def fetch_ntp_time(server_address, offset_hours):
+    """Query an NTP server over UDP and return the time at the given UTC offset.
+
+    Sends a minimal SNTP request, decodes the transmit timestamp, and falls
+    back to the local system clock when the server cannot be reached.
+    """
     port = 123
     data = b"\x1b" + 47 * b"\0"
     try:
@@ -91,7 +97,9 @@ def effective_offset(config):
 
 
 def start_ntp_sync_thread(config, stop_event, on_time_updated):
+    """Start a daemon thread that refreshes the shell clock from NTP every 30 minutes."""
     def sync_worker():
+        """Loop fetching NTP time with the configured server and offset until stopped."""
         while not stop_event.is_set():
             server = config.get("_ntp_server", "nz.pool.ntp.org")
             offset = effective_offset(config)

@@ -1,4 +1,4 @@
-# Titans Launcher Debug Codes
+# Titans Shell Debug Codes
 
 Debug reports are managed by
 [`Application/ui/Settings/DebugLogging.py`](../Application/ui/Settings/DebugLogging.py).
@@ -9,14 +9,14 @@ displays a debug code.
 ## How to find a generated settings issue
 
 1. Copy the complete code, for example `SETTINGS-91F5B2018A`.
-2. Open `~/.config/Titans-launcher/application.log`.
+2. Open `~/.config/Titans-shell/application.log`.
 3. Search for the complete code.
 4. The adjacent traceback identifies the exact settings module and source line.
 
 Individual reports are also written under:
 
 ```text
-~/.config/Titans-launcher/debug-codes/<CODE>.txt
+~/.config/Titans-shell/debug-codes/<CODE>.txt
 ```
 
 The report and `application.log` are in the same parent logging folder.
@@ -28,7 +28,7 @@ are also listed below.
 
 ## Unhandled exceptions (`CRASH-` codes)
 
-If an exception reaches the launcher's Python exception hook, it records a
+If an exception reaches the shell's Python exception hook, it records a
 `CRASH-` code followed by 10 hexadecimal characters. No popup is required.
 Look in `application.log` or the matching `debug-codes/<CODE>.txt` report for
 the exception and traceback. A forced process termination or native crash may
@@ -55,7 +55,7 @@ not reach the hook.
 | `notification_inbox` | `Application/ui/Settings/NotificationInboxWidget.py` |
 | `logging` | `Application/ui/Settings/Settings_Advanced.py` |
 | `about_device`, `about_system_update`, `about_file_check`, `about_storage` | `Application/ui/Settings/About Device/AboutDeviceSettings.py`, `Updates.py`, `FileCheck.py`, and `UserNotificationStorageSettings.py` |
-| `Settings panel`, `Basic settings`, `Advanced settings` | `Application/launcher.py` |
+| `Settings panel`, `Basic settings`, `Advanced settings` | `Application/shell.py` |
 
 ## Static debug codes
 
@@ -64,16 +64,16 @@ not reach the hook.
 **Area:** External controller input or virtual on-screen keyboard.
 
 **Source:** `Application/core/browser_controller.py` and
-`Application/launcher.py`.
+`Application/shell.py`.
 
-**Meaning:** The launcher's virtual input failed during a Wayland session.
+**Meaning:** The shell's virtual input failed during a Wayland session.
 This code does not diagnose Steam or KDE input forwarding.
 
 **Resolution:**
 
-- Verify that the launcher's Python environment has `evdev` installed.
-- Verify `/dev/uinput` exists and that the launcher user can write to it.
-- Check `~/.config/Titans-launcher/application.log` for the original exception.
+- Verify that the shell's Python environment has `evdev` installed.
+- Verify `/dev/uinput` exists and that the shell user can write to it.
+- Check `~/.config/Titans-shell/application.log` for the original exception.
 
 No Wayland session change is required. Allowing legacy X11 apps to read all
 keys does not grant access to `/dev/uinput`.
@@ -86,6 +86,6 @@ or missing file entry in the application log. Then inspect:
 1. The module label shown in the settings fallback.
 2. The source file listed in the table above.
 3. The traceback after the debug code in `application.log`.
-4. `launcher-files.sha256.json` to confirm the distributed file is present.
+4. `shell-files.sha256.json` to confirm the distributed file is present.
 
 Do not delete or reset `application.log`; retain it when reporting a bug.

@@ -1,11 +1,11 @@
-# Titans Launcher - Privacy Audit Report
+# Titans Shell - Privacy Audit Report
 
 **Date:** November 13, 2026  
 **Status:** ✅ COMPLIANT - All implemented features align with privacy-first principles
 
 ## Executive Summary
 
-A comprehensive audit of all 62 implemented features in Titans Launcher shows **zero privacy breaches**. All implemented features respect user privacy and contain no invasive surveillance, tracking, telemetry, or forced authentication mechanisms.
+A comprehensive audit of all 62 implemented features in Titans Shell shows **zero privacy breaches**. All implemented features respect user privacy and contain no invasive surveillance, tracking, telemetry, or forced authentication mechanisms.
 
 ---
 
@@ -17,10 +17,10 @@ A comprehensive audit of all 62 implemented features in Titans Launcher shows **
 
 **Findings:**
 - ✅ Arch package checks and installation remain user-initiated; system changes require confirmation
-- ✅ The launcher checks the selected public GitHub branch after startup and every six hours (`Stable` by default, configurable to `Beta`)
-- ✅ Background checks make unauthenticated requests for public commit and launcher-file hash data; no account, device, or usage data is sent
-- ✅ A desktop notification is shown for a newly detected launcher update when `notify-send` is available
-- ✅ Downloading and applying a launcher update requires a separate confirmation
+- ✅ The shell checks the selected public GitHub branch after startup and every six hours (`Stable` by default, configurable to `Beta`)
+- ✅ Background checks make unauthenticated requests for public commit and shell-file hash data; no account, device, or usage data is sent
+- ✅ A desktop notification is shown for a newly detected shell update when `notify-send` is available
+- ✅ Downloading and applying a shell update requires a separate confirmation
 - ✅ ZIP installs validate the downloaded files against GitHub's tree hashes before applying them
 - ✅ Git checkouts with local changes are not modified; clean checkouts switch only to the selected `Stable` or `Beta` branch
 - ✅ No forced or automatic update installation, telemetry, or usage tracking
@@ -130,7 +130,7 @@ These features are **explicitly NOT implemented** per privacy principles:
 ## Privacy-First Principles Verification
 
 ✅ **Limited, transparent external communication**  
-- The launcher makes periodic unauthenticated requests to GitHub for public update metadata
+- The shell makes periodic unauthenticated requests to GitHub for public update metadata
 - No account, device, or usage data is included in update requests
 - No cloud account is required; normal network metadata such as the request IP is visible to GitHub
 
@@ -173,9 +173,9 @@ All 62 implemented features are privacy-respecting. No changes needed.
 
 ## Conclusion
 
-**Titans Launcher is fully compliant with privacy-first principles.**
+**Titans Shell is fully compliant with privacy-first principles.**
 
-All 62 implemented features respect user privacy. There are no invasive behaviors, no forced authentication, no mandatory tracking, and no external data collection. The implementation successfully positions Titans Launcher as a privacy-respecting alternative for users leaving Windows due to surveillance concerns.
+All 62 implemented features respect user privacy. There are no invasive behaviors, no forced authentication, no mandatory tracking, and no external data collection. The implementation successfully positions Titans Shell as a privacy-respecting alternative for users leaving Windows due to surveillance concerns.
 
 ---
 

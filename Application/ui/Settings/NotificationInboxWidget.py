@@ -1,5 +1,5 @@
 """
-Notification Inbox Widget for Titans Launcher Settings UI.
+Notification Inbox Widget for Titans Shell Settings UI.
 
 Displays notification history with filtering by category and read status.
 """
@@ -18,6 +18,8 @@ class NotificationItemWidget(QWidget):
     """Widget representing a single notification in the list."""
 
     def __init__(self, notification, parent=None):
+        """Render one notification: title with read indicator, body text, and
+        a metadata row with category, source app, and timestamp."""
         super().__init__(parent)
         self.notification = notification
 
@@ -86,9 +88,12 @@ class NotificationItemWidget(QWidget):
 class NotificationInboxWidget(QWidget):
     """Notification inbox display and management widget for Settings."""
 
-    def __init__(self, launcher, parent=None):
+    def __init__(self, shell, parent=None):
+        """Build the Notification History settings page with category and
+        unread filters and the notification list, backed by the
+        NotificationHistoryManager."""
         super().__init__(parent)
-        self.launcher = launcher
+        self.shell = shell
         self.notification_manager = NotificationHistoryManager()
 
         layout = QVBoxLayout(self)

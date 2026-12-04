@@ -34,6 +34,7 @@ def parse_device_show(output):
 
 
 def prefix_to_netmask(prefix):
+    """Convert a CIDR prefix length into a dotted-quad IPv4 netmask string."""
     return str(ipaddress.IPv4Network(f"0.0.0.0/{int(prefix)}").netmask)
 
 
@@ -82,6 +83,7 @@ def parse_iw_link(link_text):
 
 
 def band_from_frequency(freq_text):
+    """Map a Wi-Fi frequency string in MHz to its band label (2.4/5/6 GHz)."""
     match = re.search(r"(\d+)", freq_text or "")
     if not match:
         return ""
@@ -94,6 +96,7 @@ def band_from_frequency(freq_text):
 
 
 def wired_speed(device):
+    """Read a wired interface's link speed from sysfs, returning '' when unknown."""
     try:
         speed = int((Path("/sys/class/net") / device / "speed").read_text().strip())
     except (OSError, ValueError):

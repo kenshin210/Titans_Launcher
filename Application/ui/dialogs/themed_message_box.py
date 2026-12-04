@@ -9,6 +9,9 @@ from ...styles import load_stylesheet
 
 class ThemedMessageBox(QDialog):
     def __init__(self, parent=None, title="", message="", theme_color="#DC143C"):
+        """Build a frameless, theme-styled Yes/No message card, resolving the
+        shell's text-scale setting from the application or an ancestor's
+        config and applying it to fonts and spacing."""
         super().__init__(parent)
         self._theme_color = theme_color
         self._text_scale = None
@@ -66,6 +69,9 @@ class ThemedMessageBox(QDialog):
         self.apply_text_scale(scale if scale is not None else 100)
 
     def apply_text_scale(self, percent):
+        """Apply an accessibility text-scale percentage: rebuild the stylesheet
+        with scaled font sizes and padding, scale layout margins/spacing, and
+        refit the dialog; no-op if the scale is unchanged."""
         if self._text_scale == percent:
             return
         self._text_scale = percent
@@ -84,6 +90,8 @@ class ThemedMessageBox(QDialog):
         self._fit_to_text()
 
     def event(self, event):
+        """Intercept layout requests to schedule a single deferred refit of the
+        dialog to its text, coalescing repeated requests via a pending flag."""
         result = super().event(event)
         if (
             event.type() == QEvent.Type.LayoutRequest
@@ -95,10 +103,15 @@ class ThemedMessageBox(QDialog):
         return result
 
     def showEvent(self, event):
+        """Refit the dialog to its message text just before it is shown."""
         self._fit_to_text()
         super().showEvent(event)
 
     def _fit_to_text(self):
+        """Size the dialog to its content: measure the widest message line and
+        button widths, derive a scaled minimum width capped at the screen,
+        recompute the wrapped label height only when the text layout changes,
+        and resize the dialog to fit."""
         self._resize_pending = False
         scale = self._text_scale / 100
         label = self.message_label
@@ -137,6 +150,7 @@ class ThemedMessageBox(QDialog):
         self.resize(width, height)
 
     def keyPressEvent(self, event):
+        """Treat Escape as choosing "No" by rejecting the dialog."""
         if event.key() == Qt.Key.Key_Escape:
             self.reject()
         else:

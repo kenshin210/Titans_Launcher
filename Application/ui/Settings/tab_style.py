@@ -5,12 +5,14 @@ from Application.ui.Settings.DebugLogging import log_warning
 
 
 def _tab_colors(theme_color):
+    """Validate the theme colour and choose black or white tab text for sufficient contrast, falling back to Crimson Red."""
     color = QColor(theme_color) if isinstance(theme_color, str) else QColor()
     if not color.isValid() or color.alpha() != 255:
         log_warning(f"Invalid or transparent tab theme color {theme_color!r}; using Crimson Red.")
         color = QColor("#DC143C")
 
     def linear(channel):
+        """Convert an sRGB channel to linear light for the luminance calculation."""
         value = channel / 255
         return value / 12.92 if value <= 0.04045 else ((value + 0.055) / 1.055) ** 2.4
 
@@ -24,6 +26,7 @@ def _tab_colors(theme_color):
 
 
 def tab_widget_stylesheet(theme_color):
+    """Build the tab widget stylesheet using the theme colour for the selected tab."""
     background, foreground = _tab_colors(theme_color)
     return f"""
         QTabWidget::pane {{
@@ -49,6 +52,7 @@ def tab_widget_stylesheet(theme_color):
 
 
 def update_tab_styles(root, theme_color):
+    """Apply the themed tab stylesheet to every QTabWidget under the given root."""
     stylesheet = tab_widget_stylesheet(theme_color)
     for tab in root.findChildren(QTabWidget):
         tab.setStyleSheet(stylesheet)

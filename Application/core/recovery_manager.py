@@ -1,5 +1,5 @@
 """
-Recovery Manager for Titans Launcher - KDE Independence Phase 0.
+Recovery Manager for Titans Shell - KDE Independence Phase 0.
 
 Handles fallback to KDE Plasma when Titans encounters unrecoverable errors.
 Manages recovery state and provides recovery UI integration.
@@ -253,7 +253,7 @@ class RecoveryUI:
             
             # Use D-Bus to show notification
             result = subprocess.run(
-                ["notify-send", "-u", "critical", "Titans Launcher", message],
+                ["notify-send", "-u", "critical", "Titans Shell", message],
                 timeout=5,
                 capture_output=True,
                 text=True,

@@ -1,5 +1,5 @@
 """
-Display Profiles Widget for Titans Launcher Settings UI.
+Display Profiles Widget for Titans Shell Settings UI.
 
 Manages named display profiles with resolution, refresh rate, scaling, and DPI settings.
 """
@@ -21,6 +21,8 @@ class CreateEditProfileDialog(QDialog):
     """Dialog for creating or editing a display profile."""
 
     def __init__(self, parent=None, profile: Optional[DisplayProfile] = None):
+        """Build the modal profile editor form, pre-filling the fields when an
+        existing profile is passed for editing."""
         super().__init__(parent)
         self.profile = profile
         self.setWindowTitle("Display Profile")
@@ -169,9 +171,12 @@ class CreateEditProfileDialog(QDialog):
 class DisplayProfilesWidget(QWidget):
     """Display profiles management widget for Settings."""
 
-    def __init__(self, launcher, parent=None):
+    def __init__(self, shell, parent=None):
+        """Build the Display Profiles settings page: current profile display,
+        profile list, and create/edit/apply/delete controls backed by the
+        DisplayProfilesManager."""
         super().__init__(parent)
-        self.launcher = launcher
+        self.shell = shell
         self.profile_manager = DisplayProfilesManager()
 
         layout = QVBoxLayout(self)
@@ -389,7 +394,7 @@ class DisplayProfilesWidget(QWidget):
                 self.refresh_profiles()
             else:
                 log_error(f"Failed to create profile: {profile.name}")
-                QMessageBox.critical(self, "Error", "Failed to create profile. Check the name and launcher logs.")
+                QMessageBox.critical(self, "Error", "Failed to create profile. Check the name and shell logs.")
 
     def apply_selected_profile(self):
         """Apply the selected display profile."""
@@ -419,7 +424,7 @@ class DisplayProfilesWidget(QWidget):
             QMessageBox.warning(
                 self, "Profile Not Applied",
                 "Could not apply or save the display profile. Display settings may have partially changed. "
-                "Check the connected display and launcher logs.",
+                "Check the connected display and shell logs.",
             )
 
     def save_current_display(self):
@@ -543,4 +548,4 @@ class DisplayProfilesWidget(QWidget):
                 self.refresh_profiles()
             else:
                 log_error("Failed to delete profile")
-                QMessageBox.critical(self, "Error", "Failed to delete profile. Check the launcher logs.")
+                QMessageBox.critical(self, "Error", "Failed to delete profile. Check the shell logs.")

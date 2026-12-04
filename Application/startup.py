@@ -8,9 +8,11 @@ from pathlib import Path
 
 class StartupScreenProcess:
     def __init__(self, process):
+        """Keep a handle to the loading screen's subprocess."""
         self.process = process
 
     def close(self):
+        """Dismiss the loading screen by closing its stdin, escalating to terminate and kill if it does not exit in time."""
         if self.process is None:
             return
         process, self.process = self.process, None
@@ -37,9 +39,13 @@ class StartupScreenProcess:
 
 
 def start_startup_screen():
+    """Spawn the loading screen in its own process and wait for its READY
+    handshake, so the animation keeps running while the shell starts.
+    Returns None when the screen could not be started.
+    """
     if sys.platform != "linux":
         raise SystemExit(
-            "Titans Launcher requires Linux. Start it in a Linux desktop session; "
+            "Titans Shell requires Linux. Start it in a Linux desktop session; "
             "Arch Linux with pacman is the supported setup."
         )
     root = Path(__file__).resolve().parent.parent

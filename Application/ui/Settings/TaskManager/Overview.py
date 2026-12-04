@@ -24,6 +24,11 @@ style_device_page = device_styles.style_device_page
 
 
 def _read_cpu_counters():
+    """Read per-CPU jiffy counters from /proc/stat.
+
+    Returns a mapping of CPU name ("cpu" or "cpuN") to (total, idle) tuples,
+    counting iowait as idle, for later usage-percentage deltas.
+    """
     counters = {}
     try:
         lines = Path("/proc/stat").read_text(encoding="utf-8").splitlines()
@@ -48,6 +53,8 @@ def _read_cpu_counters():
 
 
 def _cpu_percentages(previous, current):
+    """Compute per-CPU usage percentages from two consecutive counter snapshots,
+    clamping to 0-100 and returning 0.0 when no time has elapsed."""
     percentages = {}
     for name, (total, idle) in current.items():
         old_total, old_idle = previous.get(name, (total, idle))
@@ -61,6 +68,8 @@ def _cpu_percentages(previous, current):
 
 
 def _memory_info():
+    """Return (total, used, available, percent_used) memory figures in bytes
+    from /proc/meminfo, or None when it cannot be read."""
     try:
         memory = {}
         for line in Path("/proc/meminfo").read_text(encoding="utf-8").splitlines():
@@ -78,6 +87,8 @@ def _memory_info():
 
 
 def _network_totals():
+    """Return cumulative (sent, received) byte counts summed over all
+    interfaces from /proc/net/dev, or None on read failure."""
     received = 0
     sent = 0
     try:
@@ -97,6 +108,11 @@ def _network_totals():
 
 
 def _read_gpu_sysfs():
+    """Collect GPU usage, VRAM, and temperature from /sys/class/drm sysfs.
+
+    Averages usage across cards, sums memory, and takes the hottest sensor;
+    returns None when no card exposes any metric.
+    """
     devices = []
     for device_path in sorted(Path("/sys/class/drm").glob("card[0-9]*")):
         device = device_path / "device"
@@ -143,6 +159,11 @@ def _read_gpu_sysfs():
 
 
 def _gpu_info():
+    """Return aggregated GPU usage/temperature/memory metrics.
+
+    Prefers nvidia-smi CSV output when available and falls back to the
+    vendor-neutral sysfs reader otherwise.
+    """
     nvidia_smi = shutil.which("nvidia-smi")
     if nvidia_smi:
         try:
@@ -188,6 +209,12 @@ def _gpu_info():
 
 
 def _cpu_temperature():
+    """Return the CPU temperature as a formatted string.
+
+    Gathers thermal-zone and hwmon sensors, preferring ones whose names look
+    CPU-related (core, package, tctl, ...), and reports "Unavailable" when
+    no sensor can be read.
+    """
     sensor_values = []
     thermal_zones = sorted(Path("/sys/class/thermal").glob("thermal_zone*/temp"))
     for temperature_path in thermal_zones:
@@ -227,6 +254,7 @@ def _cpu_temperature():
 
 
 def _format_bytes(value):
+    """Format a byte count into a human-readable string using binary units (B..TiB)."""
     amount = float(value)
     for unit in ("B", "KiB", "MiB", "GiB", "TiB"):
         if amount < 1024 or unit == "TiB":
@@ -236,6 +264,8 @@ def _format_bytes(value):
 
 
 def _create_metric_card(title, value, detail):
+    """Build a styled metric card frame with title, value, and detail labels,
+    returning (card, value_label, detail_label, layout) for later updates."""
     card = QFrame()
     card.setObjectName("overviewMetricCard")
     layout = QVBoxLayout(card)
@@ -258,6 +288,8 @@ def _create_metric_card(title, value, detail):
 
 class _HistoryChart(QWidget):
     def __init__(self, names, fixed_range=None, parent=None):
+        """Create a line-chart widget tracking one history per named series,
+        optionally with a fixed value range (e.g. 100 for percentages)."""
         super().__init__(parent)
         self.names = list(names)
         self.fixed_range = fixed_range
@@ -265,6 +297,7 @@ class _HistoryChart(QWidget):
         self.setMinimumHeight(150)
 
     def append(self, values):
+        """Append one sample per series, keeping the last 30 points, and repaint."""
         if len(values) != len(self.samples):
             self.samples = [[] for _ in values]
         for history, value in zip(self.samples, values):
@@ -274,6 +307,7 @@ class _HistoryChart(QWidget):
         self.update()
 
     def set_names(self, names):
+        """Replace the series names, clearing histories if the set changed."""
         names = list(names)
         if names != self.names:
             self.names = names
@@ -281,6 +315,8 @@ class _HistoryChart(QWidget):
             self.update()
 
     def paintEvent(self, event):
+        """Paint gridlines, one colored polyline per series scaled to the
+        fixed or auto-computed maximum, and a legend along the bottom."""
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         plot = self.rect().adjusted(8, 8, -8, -25)
@@ -319,9 +355,12 @@ class _HistoryChart(QWidget):
 
 
 class OverviewWidget(QWidget, TaskRunnerMixin):
-    def __init__(self, launcher=None, parent=None):
+    def __init__(self, shell=None, parent=None):
+        """Build the System Overview page: a themed top bar with controller
+        battery, metric cards, history charts, an alerts card, and timers
+        that refresh metrics and battery state while visible."""
         super().__init__(parent)
-        self.launcher = launcher
+        self.shell = shell
         self.setStyleSheet("color: #FFFFFF;")
         layout = QVBoxLayout(self)
         style_device_page(self, layout)
@@ -459,6 +498,7 @@ class OverviewWidget(QWidget, TaskRunnerMixin):
 
     @staticmethod
     def _create_chart_card(title, chart):
+        """Wrap a history chart in a styled card frame with a title label."""
         card = QFrame()
         card.setObjectName("overviewMetricCard")
         card_layout = QVBoxLayout(card)
@@ -471,6 +511,8 @@ class OverviewWidget(QWidget, TaskRunnerMixin):
         return card
 
     def showEvent(self, event):
+        """Re-apply the theme and start the metric and battery refresh timers
+        when the overview becomes visible."""
         super().showEvent(event)
         self.apply_theme()
         self.refresh_metrics()
@@ -479,16 +521,21 @@ class OverviewWidget(QWidget, TaskRunnerMixin):
         self._battery_timer.start()
 
     def hideEvent(self, event):
+        """Stop the refresh timers while the overview is hidden."""
         self._timer.stop()
         self._battery_timer.stop()
         super().hideEvent(event)
 
     def refresh_controller_battery(self):
+        """Read the Xbox controller battery asynchronously and update the
+        top-bar icon and label; overlapping reads are skipped."""
         if self._battery_busy:
             return
         self._battery_busy = True
 
         def done(result):
+            """Apply the battery reading to the icon and label, showing
+            "unavailable" when no controller battery was reported."""
             self._battery_busy = False
             if isinstance(result, Exception):
                 log_warning(f"Could not read Xbox controller battery: {result}")
@@ -505,9 +552,11 @@ class OverviewWidget(QWidget, TaskRunnerMixin):
         self.run_async(read_xbox_battery, done)
 
     def apply_theme(self):
+        """Restyle the top bar, metric/chart cards, and progress bars with
+        gradients derived from the shell's current theme color."""
         theme_color = QColor(
-            self.launcher.get_theme_color()
-            if self.launcher and hasattr(self.launcher, "get_theme_color")
+            self.shell.get_theme_color()
+            if self.shell and hasattr(self.shell, "get_theme_color")
             else "#DC143C"
         )
         if not theme_color.isValid():
@@ -566,6 +615,12 @@ class OverviewWidget(QWidget, TaskRunnerMixin):
             """)
 
     def refresh_metrics(self):
+        """Sample CPU, temperature, memory, network, and GPU metrics and push
+        them into the metric cards and history charts.
+
+        Rates are derived from deltas against the previous sample, so the
+        first refresh only seeds baselines.
+        """
         now = time.monotonic()
         current_cpu = _read_cpu_counters()
         if self._previous_cpu and current_cpu:

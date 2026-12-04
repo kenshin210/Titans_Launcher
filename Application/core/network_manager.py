@@ -1,5 +1,5 @@
 """
-Network Manager for Titans Launcher - Phase 2 System Integration.
+Network Manager for Titans Shell - Phase 2 System Integration.
 
 Manages network connectivity, WiFi connections, Ethernet, and VPN
 without requiring command-line access.

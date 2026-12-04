@@ -9,9 +9,12 @@ from Application.ui.Settings.Logger import log_warning
 
 
 class CastSettingsWidget(QWidget, TaskRunnerMixin):
-    def __init__(self, launcher):
+    def __init__(self, shell):
+        """Build the Cast receiver settings page with a receiver dropdown seeded
+        from the saved config, a status label and a scan button.
+        """
         super().__init__()
-        self.launcher = launcher
+        self.shell = shell
         layout = QVBoxLayout(self)
         title = QLabel("Cast Receiver")
         title.setStyleSheet("font-size: 24px; font-weight: bold;")
@@ -24,8 +27,8 @@ class CastSettingsWidget(QWidget, TaskRunnerMixin):
         layout.addWidget(description)
         self.devices = QComboBox()
         self.devices.addItem("No receiver selected", "")
-        saved = launcher.config.get("_cast_device_id", "")
-        name = launcher.config.get("_cast_device_name", "")
+        saved = shell.config.get("_cast_device_id", "")
+        name = shell.config.get("_cast_device_name", "")
         if isinstance(saved, str) and saved:
             self.devices.addItem(name if isinstance(name, str) and name else "Saved receiver", saved)
             self.devices.setCurrentIndex(1)
@@ -41,11 +44,15 @@ class CastSettingsWidget(QWidget, TaskRunnerMixin):
         layout.addStretch()
 
     def scan(self):
+        """Start a background scan of the local network for Cast receivers."""
         self.scan_button.setEnabled(False)
         self.status.setText("Scanning the local network...")
         self.run_async(scan_cast_devices, self._scan_finished)
 
     def _scan_finished(self, result):
+        """Populate the receiver dropdown from the scan results, keeping the
+        currently saved receiver selected (marked "not found" if absent).
+        """
         self.scan_button.setEnabled(True)
         if isinstance(result, Exception):
             log_warning(f"Cast discovery failed: {result}")
@@ -60,7 +67,7 @@ class CastSettingsWidget(QWidget, TaskRunnerMixin):
             self.devices.addItem(device.name, device.identifier)
         index = self.devices.findData(current)
         if index < 0 and current:
-            name = self.launcher.config.get("_cast_device_name", "Saved receiver")
+            name = self.shell.config.get("_cast_device_name", "Saved receiver")
             self.devices.addItem(f"{name} (not found)", current)
             index = self.devices.count() - 1
         self.devices.setCurrentIndex(max(index, 0))
@@ -68,8 +75,9 @@ class CastSettingsWidget(QWidget, TaskRunnerMixin):
         self.status.setText(f"Found {len(devices)} Cast receiver(s).")
 
     def select_device(self):
+        """Persist the chosen receiver to the shell config and refresh cast status."""
         identifier = self.devices.currentData()
-        self.launcher.config["_cast_device_id"] = identifier
-        self.launcher.config["_cast_device_name"] = self.devices.currentText() if identifier else ""
-        self.launcher.save_config_file()
-        self.launcher.refresh_cast_status()
+        self.shell.config["_cast_device_id"] = identifier
+        self.shell.config["_cast_device_name"] = self.devices.currentText() if identifier else ""
+        self.shell.save_config_file()
+        self.shell.refresh_cast_status()

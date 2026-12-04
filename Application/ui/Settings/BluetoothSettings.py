@@ -25,11 +25,14 @@ SCAN_SECONDS = 8
 
 
 class BluetoothSettingsWidget(QWidget, TaskRunnerMixin):
-    def __init__(self, launcher):
+    def __init__(self, shell):
+        """Build the Bluetooth settings page with a device list, action buttons,
+        and a battery-indicator card, then kick off the initial device refresh.
+        """
         super().__init__()
-        self.launcher = launcher
+        self.shell = shell
         self.setObjectName("soundDisplaySettings")
-        self.setStyleSheet(load_stylesheet(theme_color=launcher.get_theme_color()))
+        self.setStyleSheet(load_stylesheet(theme_color=shell.get_theme_color()))
         self.bluetoothctl = shutil.which("bluetoothctl")
         self.powered = False
 
@@ -80,12 +83,16 @@ class BluetoothSettingsWidget(QWidget, TaskRunnerMixin):
         self.refresh_all()
 
     def _make_button(self, text, handler):
+        """Create a styled push button wired to the given click handler."""
         button = QPushButton(text)
         button.setObjectName("soundDisplayButton")
         button.clicked.connect(handler)
         return button
 
     def _build_battery_card(self):
+        """Build the card that lets the user pick which Bluetooth device's battery
+        level is shown on the Titans Shell home screen, with a short-name field.
+        """
         card = QFrame()
         card.setObjectName("soundDisplayCard")
         card_layout = QVBoxLayout(card)
@@ -117,7 +124,10 @@ class BluetoothSettingsWidget(QWidget, TaskRunnerMixin):
         return card
 
     def _show_battery_selection(self):
-        config = self.launcher.config
+        """Update the battery card text to reflect the currently configured
+        battery device, or explain the automatic Xbox default when none is set.
+        """
+        config = self.shell.config
         address = config.get("_battery_device_address", "")
         if address:
             self.battery_current.setText(
@@ -132,16 +142,20 @@ class BluetoothSettingsWidget(QWidget, TaskRunnerMixin):
             )
 
     def _suggest_short_name(self, current, _previous):
+        """Prefill the short-name field with a suggestion when a new device is selected."""
         entry = current.data(Qt.ItemDataRole.UserRole) if current else None
-        if entry and entry["address"] != self.launcher.config.get("_battery_device_address"):
+        if entry and entry["address"] != self.shell.config.get("_battery_device_address"):
             self.short_name_input.setText(suggest_short_name(entry["name"]))
 
     def use_for_battery(self):
+        """Save the selected device as the home-screen battery source, using the
+        typed short name (or a suggested one) and apply the change immediately.
+        """
         entry = self._selected()
         if not entry:
             self.battery_current.setText("Select a device in the list first.")
             return
-        config = self.launcher.config
+        config = self.shell.config
         config["_battery_device_address"] = entry["address"]
         config["_battery_device_name"] = entry["name"]
         config["_battery_short_name"] = (
@@ -150,7 +164,10 @@ class BluetoothSettingsWidget(QWidget, TaskRunnerMixin):
         self._apply_battery_change()
 
     def clear_battery(self):
-        config = self.launcher.config
+        """Clear any custom battery device so the shell falls back to the
+        automatic Xbox controller battery indicator.
+        """
+        config = self.shell.config
         config["_battery_device_address"] = ""
         config["_battery_device_name"] = ""
         config["_battery_short_name"] = ""
@@ -158,12 +175,14 @@ class BluetoothSettingsWidget(QWidget, TaskRunnerMixin):
         self._apply_battery_change()
 
     def _apply_battery_change(self):
-        self.launcher.save_config_file()
-        if hasattr(self.launcher, "refresh_battery_indicator"):
-            self.launcher.refresh_battery_indicator()
+        """Persist the shell config and refresh the home-screen battery indicator."""
+        self.shell.save_config_file()
+        if hasattr(self.shell, "refresh_battery_indicator"):
+            self.shell.refresh_battery_indicator()
         self._show_battery_selection()
 
     def _set_controls_enabled(self, enabled):
+        """Enable or disable the device list and action buttons as a group."""
         for widget in (
             self.device_list, self.scan_button, self.add_button,
             self.connect_button, self.remove_button,
@@ -171,10 +190,12 @@ class BluetoothSettingsWidget(QWidget, TaskRunnerMixin):
             widget.setEnabled(enabled)
 
     def _selected(self):
+        """Return the device entry stored on the currently selected list item, or None."""
         item = self.device_list.currentItem()
         return item.data(Qt.ItemDataRole.UserRole) if item else None
 
     def refresh_all(self):
+        """Refresh the page, disabling all controls if bluetoothctl is unavailable."""
         if not self.bluetoothctl:
             self.status.setText("Bluetooth controls unavailable: bluetoothctl (bluez-utils) was not found.")
             self.power_button.setEnabled(False)
@@ -183,7 +204,13 @@ class BluetoothSettingsWidget(QWidget, TaskRunnerMixin):
         self.refresh_devices()
 
     def refresh_devices(self):
+        """Query the adapter state and known devices in the background, then
+        repopulate the device list and power button to match.
+        """
         def work():
+            """Run bluetoothctl show/devices/info off the UI thread and collect
+            a list of device entries with paired/connected flags.
+            """
             show = run_command([self.bluetoothctl, "show"])
             devices = run_command([self.bluetoothctl, "devices"])
             entries = []
@@ -202,6 +229,9 @@ class BluetoothSettingsWidget(QWidget, TaskRunnerMixin):
             return show, entries
 
         def done(result):
+            """Apply the query results: update power state, rebuild the device
+            list sorted with paired devices first, and set the status text.
+            """
             if isinstance(result, Exception):
                 self.status.setText(f"Could not query Bluetooth: {result}")
                 return
@@ -235,23 +265,33 @@ class BluetoothSettingsWidget(QWidget, TaskRunnerMixin):
         self.run_async(work, done)
 
     def scan_devices(self):
+        """Start a timed background bluetoothctl scan so nearby devices in
+        pairing mode appear in the device list afterwards.
+        """
         self.status.setText(f"Scanning for {SCAN_SECONDS} seconds... put your device in pairing mode.")
         self.scan_button.setEnabled(False)
 
         def work():
+            """Run the bluetoothctl scan for SCAN_SECONDS off the UI thread."""
             return run_command(
                 [self.bluetoothctl, "--timeout", str(SCAN_SECONDS), "scan", "on"],
                 timeout=SCAN_SECONDS + 10,
             )
 
         def done(_result):
+            """Re-enable the scan button and refresh the device list."""
             self.scan_button.setEnabled(self.powered)
             self.refresh_devices()
 
         self.run_async(work, done)
 
     def _run_steps(self, steps, success_message, failure_prefix, timeout=30):
+        """Run a sequence of bluetoothctl subcommands in the background,
+        stopping at the first failure, then report success or failure in
+        the status label and refresh the device list.
+        """
         def work():
+            """Execute each bluetoothctl step, returning the failing result or None."""
             for step in steps:
                 result = run_command([self.bluetoothctl, *step], timeout=timeout)
                 if result.returncode != 0 or "Failed" in result.stdout:
@@ -259,6 +299,7 @@ class BluetoothSettingsWidget(QWidget, TaskRunnerMixin):
             return None
 
         def done(result):
+            """Show the success or failure message and refresh the device list."""
             if isinstance(result, Exception):
                 self.status.setText(f"{failure_prefix}: {result}")
             elif result is not None:
@@ -274,6 +315,7 @@ class BluetoothSettingsWidget(QWidget, TaskRunnerMixin):
         self.run_async(work, done)
 
     def add_selected(self):
+        """Pair, trust and connect the selected device so it is fully added."""
         entry = self._selected()
         if not entry:
             self.status.setText("Scan, then select a device to add.")
@@ -287,6 +329,7 @@ class BluetoothSettingsWidget(QWidget, TaskRunnerMixin):
         )
 
     def toggle_connection(self):
+        """Connect or disconnect the selected device based on its current state."""
         entry = self._selected()
         if not entry:
             self.status.setText("Select a device first.")
@@ -301,6 +344,7 @@ class BluetoothSettingsWidget(QWidget, TaskRunnerMixin):
         )
 
     def remove_selected(self):
+        """After confirmation, remove the selected device and forget its pairing."""
         entry = self._selected()
         if not entry:
             self.status.setText("Select a device to remove.")
@@ -317,6 +361,7 @@ class BluetoothSettingsWidget(QWidget, TaskRunnerMixin):
         )
 
     def toggle_power(self):
+        """Toggle the Bluetooth adapter power on or off."""
         self._run_steps(
             [("power", "off" if self.powered else "on")],
             "Bluetooth power changed.",

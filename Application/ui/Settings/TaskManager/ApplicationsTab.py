@@ -38,6 +38,8 @@ SORT_KEYS = [(header, key) for header, key, _right in COLUMNS if key != "status"
 
 
 def format_cell(key, group):
+    """Format a process-group value for table display: names get process
+    counts, percentages, rates, and byte sizes get their proper units."""
     value = group[key]
     if key == "name":
         count = len(group["pids"])
@@ -54,10 +56,13 @@ def format_cell(key, group):
 class ApplicationsTab(QWidget, TaskRunnerMixin):
     """Running applications with sortable resource usage and a way to close unresponsive ones."""
 
-    def __init__(self, launcher=None):
+    def __init__(self, shell=None):
+        """Build the Applications tab: summary line, sort controls, process
+        table, end/kill buttons, and a refresh timer that runs only while
+        visible; disables everything when psutil is missing."""
         super().__init__()
-        self.launcher = launcher
-        theme_color = launcher.get_theme_color() if launcher and hasattr(launcher, "get_theme_color") else "#DC143C"
+        self.shell = shell
+        theme_color = shell.get_theme_color() if shell and hasattr(shell, "get_theme_color") else "#DC143C"
         self.setStyleSheet(load_stylesheet(theme_color=theme_color))
         self.sampler = processes.ProcessSampler() if processes.PSUTIL_AVAILABLE else None
         self.groups = []
@@ -144,6 +149,7 @@ class ApplicationsTab(QWidget, TaskRunnerMixin):
 
     # ---- lifecycle: only sample while visible ----
     def showEvent(self, event):
+        """Start sampling when the tab becomes visible, resetting the sampler for fresh rates."""
         super().showEvent(event)
         if self.sampler is not None:
             self.sampler.reset()
@@ -151,21 +157,26 @@ class ApplicationsTab(QWidget, TaskRunnerMixin):
             self.timer.start()
 
     def hideEvent(self, event):
+        """Stop the refresh timer when the tab is hidden to avoid wasted sampling."""
         self.timer.stop()
         super().hideEvent(event)
 
     def _reset_and_refresh(self):
+        """Reset the sampler and refresh immediately, e.g. after toggling the all-users filter."""
         self.sampler.reset()
         self.refresh()
 
     # ---- sorting ----
     def _update_order_ui(self):
+        """Sync the order button label and the table header sort indicator with the current sort."""
         self.order_button.setText("Highest First" if self.sort_descending else "Lowest First")
         column = next(i for i, (_h, key, _r) in enumerate(COLUMNS) if key == self.sort_key)
         order = Qt.SortOrder.DescendingOrder if self.sort_descending else Qt.SortOrder.AscendingOrder
         self.table.horizontalHeader().setSortIndicator(column, order)
 
     def _set_sort(self, key):
+        """Set the sort key (toggling direction when the key is unchanged),
+        mirror it into the combo box, and re-populate the table."""
         if key == self.sort_key:
             self.sort_descending = not self.sort_descending
         else:
@@ -181,6 +192,7 @@ class ApplicationsTab(QWidget, TaskRunnerMixin):
         self._populate()
 
     def _on_sort_combo(self, _index):
+        """Apply the combo box selection as the new sort key with its default direction."""
         key = self.sort_combo.currentData()
         self.sort_key = key
         self.sort_descending = key != "name"
@@ -188,24 +200,31 @@ class ApplicationsTab(QWidget, TaskRunnerMixin):
         self._populate()
 
     def _toggle_order(self):
+        """Reverse the sort direction and re-populate the table."""
         self.sort_descending = not self.sort_descending
         self._update_order_ui()
         self._populate()
 
     def _on_header_clicked(self, column):
+        """Sort by the clicked table column."""
         self._set_sort(COLUMNS[column][1])
 
     # ---- sampling ----
     def refresh(self):
+        """Sample process groups and system totals asynchronously, then update
+        the summary line and table; overlapping refreshes are skipped."""
         if self.sampler is None or self._busy:
             return
         self._busy = True
         all_users = self.all_users_checkbox.isChecked()
 
         def work():
+            """Sample per-application usage and system totals off the UI thread."""
             return self.sampler.sample(all_users), self.sampler.system_totals()
 
         def done(result):
+            """Store the sampled groups, update the system summary line, and
+            re-populate the table; report sampling failures in the status."""
             self._busy = False
             if isinstance(result, Exception):
                 log_warning(f"Task manager sampling failed: {result}")
@@ -223,6 +242,8 @@ class ApplicationsTab(QWidget, TaskRunnerMixin):
         self.run_async(work, done)
 
     def _populate(self):
+        """Rebuild table rows from the current groups and sort settings while
+        preserving the selected application and scroll position."""
         selected = self._selected_name()
         scroll = self.table.verticalScrollBar().value()
         key = self.sort_key
@@ -253,16 +274,23 @@ class ApplicationsTab(QWidget, TaskRunnerMixin):
         self.table.setUpdatesEnabled(True)
 
     def _selected_group(self):
+        """Return the process group stored on the currently selected row, or None."""
         row = self.table.currentRow()
         item = self.table.item(row, 0) if row >= 0 else None
         return item.data(Qt.ItemDataRole.UserRole) if item else None
 
     def _selected_name(self):
+        """Return the application name of the selected row, or None."""
         group = self._selected_group()
         return group["name"] if group else None
 
     # ---- closing applications ----
     def close_selected(self, force):
+        """Terminate the selected application after confirmation.
+
+        Sends a close request (or force kill) to every process in the selected
+        group asynchronously and reports the outcome in the status line.
+        """
         group = self._selected_group()
         if group is None:
             self.status.setText("Select an application first.")
@@ -282,6 +310,7 @@ class ApplicationsTab(QWidget, TaskRunnerMixin):
         name = group["name"]
 
         def done(errors):
+            """Report kill errors or success in the status line and log, then refresh."""
             if isinstance(errors, Exception):
                 errors = [str(errors)]
             if errors:

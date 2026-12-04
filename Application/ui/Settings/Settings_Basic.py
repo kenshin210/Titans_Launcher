@@ -35,20 +35,27 @@ AboutDeviceWidget = settings_widget("Application.ui.Settings.About Device.AboutD
 
 class MenuNavButton(QPushButton):
     def __init__(self, text, parent=None):
+        """Create a sidebar navigation button with a pointing-hand cursor."""
         super().__init__(text, parent)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
 
 class BasicSettingsWidget(QWidget):
     def __init__(
-        self, parent_launcher, dialog_instance=None, on_toggle_advanced=None,
+        self, parent_shell, dialog_instance=None, on_toggle_advanced=None,
         initial_section="general"
     ):
+        """Build the Basic settings menu for Titans Shell.
+
+        Assembles the sidebar of section buttons, the stacked content pages,
+        and the Advanced Menu toggle, then switches to the requested initial
+        section (including General sub-tabs such as theme or background).
+        """
         super().__init__()
-        self.launcher = parent_launcher
-        self.dialog = dialog_instance or parent_launcher
+        self.shell = parent_shell
+        self.dialog = dialog_instance or parent_shell
         self.on_toggle_advanced = on_toggle_advanced
 
-        theme_color = self.launcher.get_theme_color() if hasattr(self.launcher, 'get_theme_color') else "#DC143C"
+        theme_color = self.shell.get_theme_color() if hasattr(self.shell, 'get_theme_color') else "#DC143C"
 
         # Main horizontal layout: Left sidebar + Right content stack
         root_layout = QHBoxLayout(self)
@@ -78,26 +85,26 @@ class BasicSettingsWidget(QWidget):
         self.general_subsections = [
             ("General", "general", self.create_general_page),
             ("Background", "background", self.create_background_page),
-            ("Screensaver", "screensaver", lambda: ScreensaverSettingsWidget(self.launcher)),
-            ("Shanocast", "shanocast", lambda: ShanocastSettingsWidget(self.launcher)),
-            ("Startup", "startup", lambda: StartupScreenSettingsWidget(self.launcher)),
-            ("Browser", "browser", lambda: BrowserSettingsWidget(self.launcher)),
+            ("Screensaver", "screensaver", lambda: ScreensaverSettingsWidget(self.shell)),
+            ("Shanocast", "shanocast", lambda: ShanocastSettingsWidget(self.shell)),
+            ("Startup", "startup", lambda: StartupScreenSettingsWidget(self.shell)),
+            ("Browser", "browser", lambda: BrowserSettingsWidget(self.shell)),
             ("Theme", "theme", self.create_theme_page),
-            ("Buttons", "buttons", lambda: ButtonStyleWidget(self.launcher)),
-            ("Weather", "weather", lambda: WeatherSettingsWidget(self.launcher)),
-            ("Accessibility", "accessibility", lambda: AccessibilitySettingsWidget(self.launcher)),
+            ("Buttons", "buttons", lambda: ButtonStyleWidget(self.shell)),
+            ("Weather", "weather", lambda: WeatherSettingsWidget(self.shell)),
+            ("Accessibility", "accessibility", lambda: AccessibilitySettingsWidget(self.shell)),
         ]
         # Ordered from most to least important; pages are built from this same list.
         self.sections = [
             ("⚙  General", "general", self.create_general_container),
-            ("🎛  Display & Sound", "sound_display", lambda: SoundDisplaySettingsWidget(self.launcher)),
-            ("🌐  Network", "network", lambda: NetworkSettingsWidget(self.launcher)),
-            ("🔵  Bluetooth", "bluetooth", lambda: BluetoothSettingsWidget(self.launcher)),
-            ("🎮  Controller", "controller", lambda: ControllerSettingsWidget(self.launcher)),
+            ("🎛  Display & Sound", "sound_display", lambda: SoundDisplaySettingsWidget(self.shell)),
+            ("🌐  Network", "network", lambda: NetworkSettingsWidget(self.shell)),
+            ("🔵  Bluetooth", "bluetooth", lambda: BluetoothSettingsWidget(self.shell)),
+            ("🎮  Controller", "controller", lambda: ControllerSettingsWidget(self.shell)),
             ("🚀  Applications", "applications", self.create_apps_page),
-            ("🏠  Home Screen", "home_profiles", lambda: HomeProfilesWidget(self.launcher)),
-            ("📊  Task Manager", "task_manager", lambda: TaskManagerWidget(self.launcher)),
-            ("ℹ  About Device", "about_device", lambda: AboutDeviceWidget(self.launcher)),
+            ("🏠  Home Screen", "home_profiles", lambda: HomeProfilesWidget(self.shell)),
+            ("📊  Task Manager", "task_manager", lambda: TaskManagerWidget(self.shell)),
+            ("ℹ  About Device", "about_device", lambda: AboutDeviceWidget(self.shell)),
         ]
         categories = [(label, index) for index, (label, _key, _build) in enumerate(self.sections)]
         self.section_keys = [key for _label, key, _build in self.sections]
@@ -133,8 +140,8 @@ class BasicSettingsWidget(QWidget):
         self.mode_toggle_btn.clicked.connect(self.handle_mode_toggle)
         sidebar_layout.addWidget(self.mode_toggle_btn)
 
-        # Bottom Left: Back to Launcher button
-        self.back_btn = QPushButton("← Back to Launcher")
+        # Bottom Left: Back to Shell button
+        self.back_btn = QPushButton("← Back to Shell")
         self.back_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.back_btn.setStyleSheet(f"""
             QPushButton {{
@@ -153,7 +160,7 @@ class BasicSettingsWidget(QWidget):
                 border: 2px solid {theme_color};
             }}
         """)
-        self.back_btn.clicked.connect(self.launcher.show_home_page)
+        self.back_btn.clicked.connect(self.shell.show_home_page)
         sidebar_layout.addWidget(self.back_btn)
 
         root_layout.addWidget(sidebar_widget)
@@ -182,16 +189,22 @@ class BasicSettingsWidget(QWidget):
             self.current_section = initial_section
 
     def handle_mode_toggle(self):
+        """Ask the host dialog to switch from the Basic to the Advanced menu."""
         if self.on_toggle_advanced:
             # Currently in Basic, switch to Advanced (True)
             self.on_toggle_advanced(True)
 
     def switch_tab(self, index):
+        """Show the page at the given index and restyle the sidebar buttons.
+
+        Updates current_section (resolving General sub-tabs) and highlights
+        the active navigation button with the theme accent color.
+        """
         self.pages.setCurrentIndex(index)
         self.current_section = self.section_keys[index]
         if self.current_section == "general" and self.general_tab_keys:
             self.current_section = self.general_tab_keys[self.general_tabs.currentIndex()]
-        theme_color = self.launcher.get_theme_color() if hasattr(self.launcher, 'get_theme_color') else "#DC143C"
+        theme_color = self.shell.get_theme_color() if hasattr(self.shell, 'get_theme_color') else "#DC143C"
         for i, btn in enumerate(self.nav_buttons):
             if i == index:
                 btn.setStyleSheet(f"""
@@ -228,11 +241,17 @@ class BasicSettingsWidget(QWidget):
                 """)
 
     def navigate_tabs(self, direction):
+        """Move to the next or previous sidebar section, wrapping around."""
         next_index = (self.pages.currentIndex() + direction) % len(self.nav_buttons)
         self.nav_buttons[next_index].setFocus()
         self.switch_tab(next_index)
 
     def navigate_embedded_tabs(self, direction):
+        """Cycle the tabs of a QTabWidget embedded in the current page.
+
+        Prefers the tab widget containing keyboard focus; returns True when
+        a tab change was made and False if the page has no multi-tab widget.
+        """
         current_page = self.pages.currentWidget()
         candidates = current_page.findChildren(QTabWidget)
         if isinstance(current_page, QTabWidget):
@@ -259,7 +278,8 @@ class BasicSettingsWidget(QWidget):
         return True
 
     def create_general_container(self):
-        theme_color = self.launcher.get_theme_color() if hasattr(self.launcher, 'get_theme_color') else "#DC143C"
+        """Build the tabbed General container holding all General sub-pages."""
+        theme_color = self.shell.get_theme_color() if hasattr(self.shell, 'get_theme_color') else "#DC143C"
         self.general_tabs = QTabWidget()
         self.general_tabs.setStyleSheet(tab_widget_stylesheet(theme_color))
         self.general_tab_keys = []
@@ -270,15 +290,18 @@ class BasicSettingsWidget(QWidget):
         return self.general_tabs
 
     def on_general_tab_changed(self, index):
+        """Track which General sub-tab is active as the current section."""
         if self.section_keys[self.pages.currentIndex()] == "general" and 0 <= index < len(self.general_tab_keys):
             self.current_section = self.general_tab_keys[index]
 
     def focus_current_menu_item(self):
+        """Give keyboard focus to the sidebar button for the visible page."""
         if self.nav_buttons:
             self.nav_buttons[self.pages.currentIndex()].setFocus()
 
     # --- TAB 1: General ---
     def create_general_page(self):
+        """Build the General card with Control Centre and navigation sound settings."""
         card = QWidget()
         card.setObjectName("settingsCard")
         card.setStyleSheet("""
@@ -296,19 +319,20 @@ class BasicSettingsWidget(QWidget):
         title.setStyleSheet("color: #FFFFFF; font-size: 24px; font-weight: bold; border: none;")
         layout.addWidget(title)
 
-        desc = QLabel("Configure basic launcher behavior or switch to the Advanced Menu using the sidebar control.")
+        desc = QLabel("Configure basic shell behavior or switch to the Advanced Menu using the sidebar control.")
         desc.setStyleSheet("color: #888888; font-size: 14px; border: none;")
         layout.addWidget(desc)
-        layout.addWidget(ControlCentreShortcutWidget(self.launcher))
-        layout.addWidget(NavigationSoundCard(self.launcher))
+        layout.addWidget(ControlCentreShortcutWidget(self.shell))
+        layout.addWidget(NavigationSoundCard(self.shell))
         layout.addStretch()
         return card
 
     # --- TAB 2: Background ---
     def create_background_page(self):
+        """Build the Background card for choosing and saving the looping video."""
         from Application.ui.dialogs.file_picker import ControllerFileDialog
 
-        theme_color = self.launcher.get_theme_color() if hasattr(self.launcher, 'get_theme_color') else "#DC143C"
+        theme_color = self.shell.get_theme_color() if hasattr(self.shell, 'get_theme_color') else "#DC143C"
         card = QWidget()
         card.setObjectName("settingsCard")
         card.setStyleSheet("""
@@ -326,19 +350,20 @@ class BasicSettingsWidget(QWidget):
         title.setStyleSheet("color: #FFFFFF; font-size: 24px; font-weight: bold; border: none;")
         layout.addWidget(title)
 
-        desc = QLabel("Select a video file (.mp4, .avi, .mkv) to loop in the background of your launcher.")
+        desc = QLabel("Select a video file (.mp4, .avi, .mkv) to loop in the background of your shell.")
         desc.setStyleSheet("color: #888888; font-size: 14px; border: none;")
         layout.addWidget(desc)
 
         form = QFormLayout()
         form.setVerticalSpacing(15)
 
-        bg_input = QLineEdit(self.launcher.config.get("_background_path", str(DEFAULT_VIDEO_PATH)))
+        bg_input = QLineEdit(self.shell.config.get("_background_path", str(DEFAULT_VIDEO_PATH)))
         bg_input.setStyleSheet("background-color: rgba(40, 40, 40, 200); color: white; padding: 10px; border-radius: 6px; font-size: 14px; border: 1px solid rgba(255, 255, 255, 25);")
         bg_browse_btn = QPushButton("Browse...")
         bg_browse_btn.setStyleSheet("background-color: rgba(60, 60, 60, 200); color: white; padding: 10px 18px; border-radius: 6px; font-weight: bold;")
 
         def browse_background():
+            """Open a controller-friendly file picker for the background video."""
             file_path, _ = ControllerFileDialog.get_open_file_name(
                 self, "Select Background Video", str(Path.home()), "Video Files (*.mp4 *.avi *.mkv);;All Files (*)"
             )
@@ -355,10 +380,11 @@ class BasicSettingsWidget(QWidget):
         save_btn.setStyleSheet(f"background-color: {theme_color}; color: white; padding: 12px 24px; font-weight: bold; border-radius: 8px; font-size: 15px;")
 
         def save_bg():
+            """Save the background video path and reinitialize the video backdrop."""
             new_path = bg_input.text().strip()
-            self.launcher.config["_background_path"] = new_path
-            self.launcher.save_config_file()
-            self.launcher.init_video_background()
+            self.shell.config["_background_path"] = new_path
+            self.shell.save_config_file()
+            self.shell.init_video_background()
             log_info(f"Basic Settings: Updated background video path to '{new_path}'")
             QMessageBox.information(self, "Success", "Background video updated!")
 
@@ -370,7 +396,8 @@ class BasicSettingsWidget(QWidget):
 
     # --- TAB 3: Applications ---
     def create_apps_page(self):
-        theme_color = self.launcher.get_theme_color() if hasattr(self.launcher, 'get_theme_color') else "#DC143C"
+        """Build the Applications card for adding or removing carousel apps."""
+        theme_color = self.shell.get_theme_color() if hasattr(self.shell, 'get_theme_color') else "#DC143C"
         card = QWidget()
         card.setObjectName("settingsCard")
         card.setStyleSheet("""
@@ -388,13 +415,13 @@ class BasicSettingsWidget(QWidget):
         title.setStyleSheet("color: #FFFFFF; font-size: 24px; font-weight: bold; border: none;")
         layout.addWidget(title)
 
-        desc = QLabel("Manage your games and media apps shown on the main launcher carousel.")
+        desc = QLabel("Manage your games and media apps shown on the main shell carousel.")
         desc.setStyleSheet("color: #888888; font-size: 14px; border: none;")
         layout.addWidget(desc)
 
         list_widget = QListWidget()
         list_widget.setStyleSheet("background-color: rgba(30, 30, 30, 200); color: white; font-size: 16px; border: 1px solid rgba(255, 255, 255, 30); border-radius: 8px; padding: 6px;")
-        for name in self.launcher.config.keys():
+        for name in self.shell.config.keys():
             if not name.startswith("_"):
                 list_widget.addItem(name)
         layout.addWidget(list_widget)
@@ -410,27 +437,29 @@ class BasicSettingsWidget(QWidget):
         layout.addLayout(btn_layout)
 
         def add_app():
+            """Open the application editor and add the new app to the shell config."""
             from Application.ui.dialogs.app_editor import ApplicationEditorDialog
-            editor = ApplicationEditorDialog(self.dialog or self.launcher)
+            editor = ApplicationEditorDialog(self.dialog or self.shell)
             if editor.exec() == 1:
                 name, data = editor.get_data()
                 if name:
-                    self.launcher.config[name] = data
-                    self.launcher.save_config_file()
+                    self.shell.config[name] = data
+                    self.shell.save_config_file()
                     list_widget.addItem(name)
-                    self.launcher.refresh_applications_view()
+                    self.shell.refresh_applications_view()
                     log_info(f"Basic Settings: Added application '{name}'")
 
         def del_app():
+            """Remove the selected application after confirmation."""
             current_item = list_widget.currentItem()
             if not current_item:
                 return
             name = current_item.text()
             if QMessageBox.question(self, "Delete", f"Remove '{name}'?") == QMessageBox.StandardButton.Yes:
-                del self.launcher.config[name]
-                self.launcher.save_config_file()
+                del self.shell.config[name]
+                self.shell.save_config_file()
                 list_widget.takeItem(list_widget.row(current_item))
-                self.launcher.refresh_applications_view()
+                self.shell.refresh_applications_view()
                 log_info(f"Basic Settings: Removed application '{name}'")
 
         add_btn.clicked.connect(add_app)
@@ -439,7 +468,8 @@ class BasicSettingsWidget(QWidget):
 
     # --- TAB 4: Basic Theme ---
     def create_theme_page(self):
-        theme_color = self.launcher.get_theme_color() if hasattr(self.launcher, 'get_theme_color') else "#DC143C"
+        """Build the Theme card for picking the accent color and corner style."""
+        theme_color = self.shell.get_theme_color() if hasattr(self.shell, 'get_theme_color') else "#DC143C"
         card = QWidget()
         card.setObjectName("settingsCard")
         card.setStyleSheet("""
@@ -470,28 +500,29 @@ class BasicSettingsWidget(QWidget):
             "Crimson Red", "Cyberpunk Blue", "Emerald Green", "Purple Neon",
             "Colorblind Blue", "Colorblind Orange", "Colorblind Purple",
         ])
-        theme_combo.setCurrentText(self.launcher.config.get("_theme", "Crimson Red"))
+        theme_combo.setCurrentText(self.shell.config.get("_theme", "Crimson Red"))
 
         form.addRow(QLabel("Theme Color:"), theme_combo)
 
         corner_combo = QComboBox()
         corner_combo.setStyleSheet(theme_combo.styleSheet())
         corner_combo.addItems(list(corner_style.CORNER_STYLES))
-        corner_combo.setCurrentText(self.launcher.config.get("_corner_style", corner_style.ROUNDED))
+        corner_combo.setCurrentText(self.shell.config.get("_corner_style", corner_style.ROUNDED))
         form.addRow(QLabel("Corner Style:"), corner_combo)
 
         save_btn = QPushButton("Save Theme")
         save_btn.setStyleSheet(f"background-color: {theme_color}; color: white; padding: 12px 24px; font-weight: bold; border-radius: 8px; font-size: 15px;")
 
         def save_theme():
+            """Apply and persist the chosen theme color and corner style."""
             selected_theme = theme_combo.currentText()
-            self.launcher.config["_theme"] = selected_theme
-            self.launcher.config["_corner_style"] = corner_combo.currentText()
+            self.shell.config["_theme"] = selected_theme
+            self.shell.config["_corner_style"] = corner_combo.currentText()
             corner_style.set_corner_style(corner_combo.currentText())
-            self.launcher.save_config_file()
-            self.launcher.apply_accessibility_settings()
-            self.launcher.refresh_applications_view()
-            update_tab_styles(self, self.launcher.get_theme_color())
+            self.shell.save_config_file()
+            self.shell.apply_accessibility_settings()
+            self.shell.refresh_applications_view()
+            update_tab_styles(self, self.shell.get_theme_color())
             log_info(f"Basic Settings: Saved theme color '{selected_theme}'")
             QMessageBox.information(self, "Success", "Theme updated!")
 

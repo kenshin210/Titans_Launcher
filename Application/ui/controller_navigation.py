@@ -27,6 +27,7 @@ POPUP_KEYS = {
 
 
 def _send_key(target, key):
+    """Send a synthetic key press and release to the target widget."""
     for event_type in (QEvent.Type.KeyPress, QEvent.Type.KeyRelease):
         QApplication.sendEvent(target, QKeyEvent(event_type, key, Qt.KeyboardModifier.NoModifier))
 
@@ -65,14 +66,15 @@ def handle_modal_input(action):
     return False
 
 
-def handle_home_navigation(launcher, action):
+def handle_home_navigation(shell, action):
     """Navigate the home screen by row while retaining a horizontal cycle."""
     if action not in ("up", "down", "left", "right"):
         return False
-    if launcher.home_tabs.currentWidget() is not launcher.home_tab:
+    if shell.home_tabs.currentWidget() is not shell.home_tab:
         return False
 
     def available(widget):
+        """True when the widget is visible, enabled and focusable."""
         return (
             widget is not None
             and widget.isVisible()
@@ -81,14 +83,14 @@ def handle_home_navigation(launcher, action):
         )
 
     tiles = [
-        launcher.apps_layout.itemAt(index).widget()
-        for index in range(launcher.apps_layout.count())
+        shell.apps_layout.itemAt(index).widget()
+        for index in range(shell.apps_layout.count())
     ]
     tiles = [tile for tile in tiles if available(tile)]
-    power = [launcher.power_btn] if available(launcher.power_btn) else []
-    weather = launcher.weather_label if available(launcher.weather_label) else None
-    clock = launcher.clock_label if available(launcher.clock_label) else None
-    settings = launcher.config_btn if available(launcher.config_btn) else None
+    power = [shell.power_btn] if available(shell.power_btn) else []
+    weather = shell.weather_label if available(shell.weather_label) else None
+    clock = shell.clock_label if available(shell.clock_label) else None
+    settings = shell.config_btn if available(shell.config_btn) else None
     bottom = [widget for widget in (weather, clock, settings) if widget is not None]
     sequence = power + tiles + bottom
     focused = QApplication.focusWidget()
@@ -101,13 +103,14 @@ def handle_home_navigation(launcher, action):
             (focused is tiles[-1] and direction == 1)
             or (focused is tiles[0] and direction == -1)
         ):
-            change_page = getattr(launcher, "change_home_page", None)
+            change_page = getattr(shell, "change_home_page", None)
             if callable(change_page) and change_page(direction):
                 return True
         sequence[(sequence.index(focused) + direction) % len(sequence)].setFocus()
         return True
 
     def nearest_horizontal(candidates):
+        """Pick the candidate horizontally closest to the focused widget."""
         x = focused.mapToGlobal(focused.rect().center()).x()
         return min(candidates, key=lambda widget: abs(widget.mapToGlobal(widget.rect().center()).x() - x))
 
