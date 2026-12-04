@@ -157,6 +157,7 @@ PYTHON_PACKAGES=(
     opencv-python
     pygame-ce
     psutil
+    pychromecast
     PyQt6
     qrcode
 )
@@ -165,7 +166,7 @@ printf 'Installing Python dependencies into the virtual environment...\n'
 "$VENV_DIR/bin/python" -m pip install "${PYTHON_PACKAGES[@]}"
 
 printf 'Checking installed Python modules...\n'
-if ! "$VENV_DIR/bin/python" -c 'import cv2, evdev, psutil, pygame, dbus_next, qrcode; from pygame._sdl2 import controller; from PyQt6 import QtCore, QtDBus, QtGui, QtWidgets'; then
+if ! "$VENV_DIR/bin/python" -c 'import cv2, evdev, psutil, pychromecast, pygame, dbus_next, qrcode; from pygame._sdl2 import controller; from PyQt6 import QtCore, QtDBus, QtGui, QtWidgets'; then
     printf 'Python module verification failed. Check the errors above and rerun the installer.\n' >&2
     exit 1
 fi
