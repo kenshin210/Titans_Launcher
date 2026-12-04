@@ -167,7 +167,7 @@ qrcode
 ```
 
 Equivalent system packages from
-[`ArchModuleInstall.sh`](../ArchModuleInstall.sh) must be installed and
+[`ArchModuleInstall.sh`](./ArchModuleInstall.sh) must be installed and
 configured separately. Pacman-based app installation, removal, system updates,
 and package repair are Arch-specific and will not work without a suitable Arch
 setup.
@@ -354,7 +354,7 @@ only use repositories and branches you trust. Private repositories are not
 supported.
 
 The installed version is read from the root
-[`VERSION`](../VERSION) file. For a release, change that file and regenerate the
+[`VERSION`](./VERSION) file. For a release, change that file and regenerate the
 file manifest:
 
 ```sh
