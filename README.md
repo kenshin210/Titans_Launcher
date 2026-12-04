@@ -421,5 +421,3 @@ behavior.
   administrator authorization.
 - System power actions are explicit and require confirmation. Titans does not
   change power profiles, suspend automatically, or hibernate automatically.
-- There is no achievement system, screenshot library, voice assistant, activity
-  feed, or automated recommendation system.
